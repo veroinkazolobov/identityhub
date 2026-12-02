@@ -1,0 +1,52 @@
+# Dependencies
+node_modules/
+
+# Build output (NestJS dist, Angular dist, TS out dirs)
+dist/
+build/
+out-tsc/
+*.tsbuildinfo
+
+# Angular CLI cache
+.angular/
+
+# Tests / coverage
+coverage/
+.nyc_output/
+
+# Environment & secrets (keep templates)
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDEs
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+*.sublime-workspace
+
+# AI agent skill packs (local tooling, not part of the project)
+**/.claude/skills/
+**/.agents/skills/
+
+# Temp / runtime
+.temp/
+.tmp/
+*.pid
+*.pid.lock
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
