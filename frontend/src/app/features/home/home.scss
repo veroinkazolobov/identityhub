@@ -1,0 +1,184 @@
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1.5rem;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+
+.brand {
+  font-weight: 700;
+}
+
+.who {
+  margin-left: auto;
+}
+
+.content {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+.card {
+  margin-bottom: 1rem;
+  padding: 1rem 1.25rem;
+  background: #fff;
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+
+h1 {
+  margin-top: 0;
+  font-size: 1.4rem;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+label {
+  margin-top: 0.5rem;
+  font-weight: 600;
+}
+
+input:not([type='checkbox']),
+textarea,
+select {
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+}
+
+textarea {
+  resize: vertical;
+}
+
+.confirm {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-weight: 400;
+}
+
+form button {
+  align-self: flex-start;
+  margin-top: 0.75rem;
+}
+
+.notice {
+  padding: 0.75rem 1rem;
+  border-radius: 4px;
+}
+
+.notice p {
+  margin: 0.25rem 0;
+}
+
+.notice.success {
+  background: #e3f4e8;
+}
+
+.notice.info {
+  background: #e7ecfb;
+}
+
+.notice.error {
+  background: #fbe4e4;
+}
+
+.notice.warning {
+  background: #fff4dc;
+  border-left: 4px solid #c47f00;
+}
+
+.hint {
+  color: #555;
+  font-size: 0.9rem;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+button.secondary {
+  color: #2f4ec4;
+  background: #fff;
+  border: 1px solid #2f4ec4;
+}
+
+button.link {
+  padding: 0;
+  margin-left: 0.5rem;
+  color: #2f4ec4;
+  background: none;
+  text-decoration: underline;
+}
+
+.recent {
+  width: 100%;
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+}
+
+.recent th,
+.recent td {
+  padding: 0.45rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #eee;
+}
+
+.recent td .hint {
+  margin-left: 0.35rem;
+}
+
+.recent.stale {
+  opacity: 0.6;
+}
+
+.severity {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: 999px;
+  background: #eee;
+}
+
+.severity-low {
+  background: #e7ecfb;
+}
+
+.severity-medium {
+  background: #fff4dc;
+}
+
+.severity-high {
+  background: #fde3cf;
+}
+
+.severity-critical {
+  color: #fff;
+  background: #b00020;
+}
+
+.skeleton {
+  margin-top: 0.75rem;
+}
+
+.skeleton-row {
+  height: 1.6rem;
+  margin: 0.4rem 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #eee, #f6f6f6, #eee);
+}

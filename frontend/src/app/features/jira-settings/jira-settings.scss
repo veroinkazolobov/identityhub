@@ -1,0 +1,114 @@
+.settings {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+.card {
+  margin-bottom: 1rem;
+  padding: 1rem 1.25rem;
+  background: #fff;
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+
+.warning {
+  border-left: 4px solid #c47f00;
+}
+
+.notice {
+  padding: 0.75rem 1rem;
+  border-radius: 4px;
+}
+
+.notice.success {
+  background: #e3f4e8;
+}
+
+.notice.info {
+  background: #e7ecfb;
+}
+
+.notice.error {
+  background: #fbe4e4;
+}
+
+.hint {
+  color: #555;
+  font-size: 0.9rem;
+}
+
+.secondary {
+  color: #2f4ec4;
+  background: #fff;
+  border: 1px solid #2f4ec4;
+}
+
+fieldset {
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+}
+
+.site {
+  display: block;
+  margin: 0.25rem 0;
+}
+
+dt {
+  font-weight: 600;
+}
+
+dd {
+  margin: 0 0 0.5rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.missing {
+  color: #8a5a00;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.row label {
+  flex-basis: 100%;
+  font-weight: 600;
+}
+
+.row input {
+  flex: 1;
+  min-width: 12rem;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+}
+
+.projects {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.projects li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid #eee;
+}
+
+.field-error {
+  color: #b00020;
+}

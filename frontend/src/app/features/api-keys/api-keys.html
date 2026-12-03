@@ -1,0 +1,115 @@
+<main class="settings">
+  <p><a routerLink="/">← Back</a></p>
+  <h1>API keys</h1>
+  <p class="hint">
+    External systems such as scanners and CI pipelines use an API key to report findings to
+    <code>POST /api/v1/findings</code>. A key acts as the user who created it, in this organization,
+    and works for that endpoint only.
+  </p>
+
+  @if (notice(); as n) {
+    <p [class]="'notice ' + n.kind" [attr.role]="n.kind === 'error' ? 'alert' : 'status'">
+      {{ n.text }}
+    </p>
+  }
+
+  @if (newKey(); as created) {
+    <section class="card new-key" aria-labelledby="new-key-heading">
+      <h2 id="new-key-heading">New API key "{{ created.name }}"</h2>
+      <p>
+        <strong>Copy it now: it won't be shown again.</strong> IdentityHub stores only a hash of it.
+      </p>
+      <label for="new-key" class="visually-hidden">The new API key</label>
+      <input id="new-key" readonly [value]="created.key" (focus)="$any($event.target).select()" />
+      <div class="actions">
+        <button type="button" (click)="copy(created.key)">Copy</button>
+        <button type="button" class="secondary" (click)="dismissKey()">Done</button>
+        @if (copied() === 'yes') {
+          <span role="status">Copied.</span>
+        } @else if (copied() === 'failed') {
+          <span role="alert">Copying failed: select the key and copy it yourself.</span>
+        }
+      </div>
+    </section>
+  }
+
+  <section class="card" aria-labelledby="create-heading">
+    <h2 id="create-heading">Create a key</h2>
+    <form class="row" (ngSubmit)="create()">
+      <label for="key-name">Name</label>
+      <input
+        id="key-name"
+        name="name"
+        maxlength="100"
+        autocomplete="off"
+        placeholder="e.g. CI scanner"
+        [(ngModel)]="name"
+      />
+      <button type="submit" [disabled]="busy() || !name.trim()">Create key</button>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="keys-heading">
+    <h2 id="keys-heading">Keys</h2>
+    @if (loadFailed()) {
+      <p role="alert">
+        The API keys could not be loaded.
+        <button type="button" class="secondary" (click)="load()">Try again</button>
+      </p>
+    } @else if (keys(); as list) {
+      @if (list.length === 0) {
+        <p class="hint">No API keys yet.</p>
+      } @else {
+        <table class="keys">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Key</th>
+              <th scope="col">Created</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (k of list; track k.id) {
+              <tr [class.revoked]="k.revokedAt">
+                <td>{{ k.name }}</td>
+                <td>
+                  <code>{{ k.preview }}</code>
+                </td>
+                <td>
+                  <time [attr.datetime]="k.createdAt">{{ k.createdAt | date: 'medium' }}</time>
+                  <span class="hint"> by {{ k.createdBy.displayName }}</span>
+                </td>
+                <td>
+                  @if (k.revokedAt) {
+                    Revoked {{ k.revokedAt | date: 'medium' }}
+                  } @else if (confirming() === k.id) {
+                    <span>Revoke "{{ k.name }}"? Systems using it stop working.</span>
+                    <button type="button" class="danger" (click)="revoke(k)" [disabled]="busy()">
+                      Revoke
+                    </button>
+                    <button type="button" class="secondary" (click)="confirming.set(null)">
+                      Cancel
+                    </button>
+                  } @else {
+                    Active
+                    <button
+                      type="button"
+                      class="secondary"
+                      (click)="confirming.set(k.id)"
+                      [disabled]="busy()"
+                    >
+                      Revoke…
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    } @else {
+      <p aria-busy="true">Loading…</p>
+    }
+  </section>
+</main>

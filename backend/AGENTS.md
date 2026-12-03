@@ -27,6 +27,6 @@ A route handler can return a web `Response`, a `ReadableStream` or an async gene
 
 Nest's packages are ESM only. A CommonJS project loads them through `require(esm)`, which needs Node.js 20.19+ or 22.12+, and doesn't have to convert (https://docs.nestjs.com/migration-guide.md).
 
-In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default), `src/app.module.ts` is the root module that imports the others, and `AppController` and `AppService` are samples. Unit tests sit beside the code as `*.spec.ts` and the e2e test is in `test/`; Jest runs them (`npm test`, `npm run test:e2e`).
+In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default), `src/setup-app.ts` holds the HTTP setup that `main.ts` and the e2e tests share, and `src/app.module.ts` is the root module that imports the feature modules (`auth`, `jira`, `findings`, `api-keys`, `health`). The database is SQLite through Prisma: the schema and migrations are in `prisma/`, and the generated client in `src/generated/` (git-ignored, `npm run db:generate`). Unit tests sit beside the code as `*.spec.ts` and the e2e tests are in `test/`, with fakes for Atlassian and Jira in `test/helpers/`; Jest runs them (`npm test`, `npm run test:e2e`). Setup, configuration and design decisions are documented in the root `README.md`.
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.

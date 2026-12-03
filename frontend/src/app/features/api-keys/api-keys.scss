@@ -1,0 +1,117 @@
+.settings {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+.card {
+  margin-bottom: 1rem;
+  padding: 1rem 1.25rem;
+  background: #fff;
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+
+h2 {
+  margin-top: 0;
+  font-size: 1.15rem;
+}
+
+.notice {
+  padding: 0.75rem 1rem;
+  border-radius: 4px;
+}
+
+.notice.success {
+  background: #e3f4e8;
+}
+
+.notice.info {
+  background: #e7ecfb;
+}
+
+.notice.error {
+  background: #fbe4e4;
+}
+
+.hint {
+  color: #555;
+  font-size: 0.9rem;
+}
+
+.secondary {
+  color: #2f4ec4;
+  background: #fff;
+  border: 1px solid #2f4ec4;
+}
+
+.danger {
+  background: #b00020;
+}
+
+.new-key {
+  border-left: 4px solid #c47f00;
+}
+
+.new-key input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.45rem 0.6rem;
+  font-family: ui-monospace, monospace;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.row label {
+  flex-basis: 100%;
+  font-weight: 600;
+}
+
+.row input {
+  flex: 1;
+  min-width: 12rem;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+}
+
+.keys {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.keys th,
+.keys td {
+  padding: 0.45rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #eee;
+}
+
+.keys td button {
+  margin-left: 0.5rem;
+  padding: 0.25rem 0.6rem;
+}
+
+.keys tr.revoked {
+  color: #777;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

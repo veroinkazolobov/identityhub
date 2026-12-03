@@ -1,0 +1,215 @@
+// Prisma 7: the connection URL lives in prisma.config.ts, not here.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  // The backend compiles to CommonJS. "js" import extensions are required:
+  // the default (".ts") compiles but fails at runtime with MODULE_NOT_FOUND.
+  moduleFormat        = "cjs"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+/// A tenant. Every tenant-owned row carries organizationId.
+model Organization {
+  id             String          @id @default(uuid())
+  name           String
+  slug           String          @unique
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  users          User[]
+  jiraConnection JiraConnection?
+  findings       Finding[]
+  apiKeys        ApiKey[]
+}
+
+/// A person who logs in to IdentityHub. Belongs to exactly one organization.
+model User {
+  id                String             @id @default(uuid())
+  organizationId    String
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  /// Stored lowercase. Globally unique, so login needs no organization field.
+  email             String             @unique
+  displayName       String
+  passwordHash      String
+  sessions          Session[]
+  jiraOAuthAttempts JiraOAuthAttempt[]
+  jiraConnections   JiraConnection[]
+  findings          Finding[]
+  apiKeys           ApiKey[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  /// Target for composite tenant foreign keys: tables added later reference
+  /// (userId, organizationId) so a row can never point at another tenant's user.
+  @@unique([id, organizationId])
+  @@index([organizationId])
+}
+
+/// Browser sessions for @nestjs/authentication. `id` is the SHA-256 of the
+/// cookie token; the token itself is never stored.
+model Session {
+  id                String             @id
+  userId            String
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime
+  expiresAt         DateTime
+  lastActiveAt      DateTime
+  mfa               String?
+  metadata          Json?
+  jiraOAuthAttempts JiraOAuthAttempt[]
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// One "Connect Jira" attempt, between the redirect to Atlassian and the
+/// callback. Bound to the user's organization and browser session, used at
+/// most once, valid for 10 minutes. Only a SHA-256 hash of `state` is stored.
+model JiraOAuthAttempt {
+  id             String   @id @default(uuid())
+  stateHash      String   @unique
+  organizationId String
+  userId         String
+  /// Composite key: the attempt's user always belongs to its organization.
+  user           User     @relation(fields: [userId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  sessionId      String
+  /// Logging out (or the session expiring and being deleted) removes the attempt.
+  session        Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@index([sessionId])
+  @@index([expiresAt])
+  @@index([userId, organizationId])
+}
+
+enum JiraConnectionStatus {
+  /// Tokens are usable (a site may still have to be chosen: cloudId null).
+  ACTIVE
+  /// The refresh token was rejected or may have been rotated without us
+  /// saving the new one: a user must connect again.
+  NEEDS_RECONNECT
+}
+
+/// An organization's Jira connection (at most one per organization).
+model JiraConnection {
+  id                   String               @id @default(uuid())
+  organizationId       String               @unique
+  organization         Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  connectedByUserId    String
+  /// Composite key: the connecting user always belongs to this organization.
+  connectedBy          User                 @relation(fields: [connectedByUserId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  /// Atlassian account that granted access (from Jira's /myself). Unique
+  /// across organizations: one Atlassian account serves one organization.
+  atlassianAccountId   String               @unique
+  /// TokenCipher payload holding the access and refresh tokens, bound to
+  /// "jira-connection:<organizationId>". Never stored or logged in clear.
+  tokensEnc            String
+  accessTokenExpiresAt DateTime
+  /// Set before a refresh request, cleared together with saving its new tokens.
+  /// Still set means the last refresh's outcome is unknown (timeout, crash).
+  refreshStartedAt     DateTime?
+  /// Refresh requests sent since refreshStartedAt (0 when no refresh is
+  /// pending). At most 2: the first attempt and one retry, both within 5
+  /// minutes of refreshStartedAt; past that the connection needs reconnecting.
+  refreshAttempts      Int                  @default(0)
+  /// Granted scopes, space-separated.
+  scopes               String
+  /// Jira sites of this grant: [{ cloudId, name, url }]. cloudId must be one of them.
+  sites                Json
+  cloudId              String?
+  siteName             String?
+  siteUrl              String?
+  /// The organization's Jira project for new issues (validated against the
+  /// site above; cleared when the site changes). Shared by all its users.
+  projectId            String?
+  projectKey           String?
+  projectName          String?
+  /// Issue type for new issues, chosen at selection ("Task", else the first
+  /// non-subtask type). Rechecked against Jira when an issue is created.
+  issueTypeId          String?
+  status               JiraConnectionStatus @default(ACTIVE)
+  /// When the current grant was connected (set again on every reconnect).
+  connectedAt          DateTime             @default(now())
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  @@index([connectedByUserId, organizationId])
+}
+
+enum FindingSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+/// A finding reported to Jira. Stored only after Jira confirmed the issue.
+model Finding {
+  /// Generated before the Jira call, so logs can name it either way.
+  id              String           @id
+  organizationId  String
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdByUserId String
+  /// The creator must belong to the finding's organization.
+  createdBy       User             @relation(fields: [createdByUserId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  title           String
+  description     String
+  severity        FindingSeverity?
+  /// The Jira issue as Jira confirmed it; the project as it was at creation.
+  jiraCloudId     String
+  jiraIssueId     String
+  jiraIssueKey    String
+  /// Built from the stored site URL and the issue key, never taken from Jira's response.
+  jiraIssueUrl    String
+  jiraProjectId   String
+  jiraProjectKey  String
+  jiraProjectName String
+  createdAt       DateTime         @default(now())
+
+  @@unique([jiraCloudId, jiraIssueId])
+  @@index([organizationId, createdAt])
+  @@index([createdByUserId, organizationId])
+}
+
+/// A key for the external API. Acts as its creator, in its organization.
+model ApiKey {
+  /// The key's public part (ihub_<id>_<secret>).
+  id              String           @id
+  organizationId  String
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdByUserId String
+  /// The creator must belong to the key's organization.
+  createdBy       User             @relation(fields: [createdByUserId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  name            String
+  /// SHA-256 of the whole key (base64url). The key itself is never stored.
+  hash            String
+  createdAt       DateTime         @default(now())
+  revokedAt       DateTime?
+  idempotencyKeys IdempotencyKey[]
+
+  @@index([organizationId, createdAt])
+  @@index([createdByUserId, organizationId])
+}
+
+/// An external request's Idempotency-Key, per API key, kept 24 hours.
+model IdempotencyKey {
+  id             String   @id @default(uuid())
+  apiKeyId       String
+  apiKey         ApiKey   @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  key            String
+  /// SHA-256 of the validated request body.
+  requestHash    String
+  /// The stored response; null while the request is in progress.
+  responseStatus Int?
+  responseBody   Json?
+  createdAt      DateTime
+  expiresAt      DateTime
+
+  @@unique([apiKeyId, key])
+  @@index([apiKeyId, expiresAt])
+}

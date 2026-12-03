@@ -1,0 +1,171 @@
+<main class="settings">
+  <p><a routerLink="/">← Back</a></p>
+  <h1>Jira connection</h1>
+
+  @if (notice(); as n) {
+    <p [class]="'notice ' + n.kind" [attr.role]="n.kind === 'error' ? 'alert' : 'status'">
+      {{ n.text }}
+    </p>
+  }
+
+  @if (loadFailed()) {
+    <section class="card">
+      <p>The Jira connection could not be loaded.</p>
+      <button type="button" (click)="load()">Try again</button>
+    </section>
+  } @else {
+    @switch (connection()?.status) {
+      @case (undefined) {
+        <p aria-busy="true">Loading…</p>
+      }
+      @case ('NOT_CONFIGURED') {
+        <section class="card">
+          <p>
+            Jira is not configured on this server. An administrator must set the Jira OAuth
+            variables (see the README).
+          </p>
+        </section>
+      }
+      @case ('NOT_CONNECTED') {
+        <section class="card">
+          <p>Connect your organization's Jira to report findings as Jira tickets.</p>
+          <p class="hint">
+            You will sign in at Atlassian and grant access. One Atlassian account can be connected
+            to one IdentityHub organization only.
+          </p>
+          <button type="button" (click)="connect()" [disabled]="busy()">Connect Jira</button>
+        </section>
+      }
+    }
+
+    @if (connection(); as c) {
+      @if (c.status === 'SITE_REQUIRED') {
+        <section class="card">
+          <h2>Choose a Jira site</h2>
+          <p>The Atlassian account has access to several Jira sites. Tickets will be created in:</p>
+          <form (ngSubmit)="selectSite()">
+            <fieldset [disabled]="busy()">
+              <legend class="visually-hidden">Jira site</legend>
+              @for (site of c.sites; track site.cloudId) {
+                <label class="site">
+                  <input
+                    type="radio"
+                    name="site"
+                    [value]="site.cloudId"
+                    [(ngModel)]="selectedCloudId"
+                  />
+                  {{ site.name }} <span class="hint">({{ site.url }})</span>
+                </label>
+              }
+            </fieldset>
+            <button type="submit" [disabled]="busy() || !selectedCloudId">Use this site</button>
+          </form>
+        </section>
+      }
+
+      @if (c.status === 'NEEDS_RECONNECT') {
+        <section class="card warning" role="alert">
+          <p>
+            <strong>Jira must be reconnected.</strong> Atlassian no longer accepts the stored
+            authorization (it was revoked, expired, or a token refresh could not be confirmed).
+          </p>
+          <button type="button" (click)="connect()" [disabled]="busy()">Reconnect Jira</button>
+        </section>
+      }
+
+      @if (
+        c.status === 'ACTIVE' || c.status === 'SITE_REQUIRED' || c.status === 'NEEDS_RECONNECT'
+      ) {
+        <section class="card">
+          <dl>
+            @if (c.site; as site) {
+              <dt>Jira site</dt>
+              <dd>
+                <a [href]="site.url" target="_blank" rel="noopener noreferrer">{{ site.name }}</a>
+              </dd>
+            }
+            <dt>Connected by</dt>
+            <dd>{{ c.connectedBy.displayName }}, {{ c.connectedAt | date: 'medium' }}</dd>
+          </dl>
+          <button type="button" class="secondary" (click)="disconnect()" [disabled]="busy()">
+            Disconnect
+          </button>
+          <p class="hint">
+            Disconnecting deletes the stored tokens. To also revoke the app's access, remove it
+            under "Connected apps" in your Atlassian account settings.
+          </p>
+        </section>
+      }
+
+      @if (c.status === 'ACTIVE') {
+        <section class="card" aria-labelledby="project-heading">
+          <h2 id="project-heading">Jira project</h2>
+          @if (c.project; as project) {
+            <p>
+              New issues are created in <strong>{{ project.name }}</strong> ({{ project.key }}).
+              This applies to everyone in your organization.
+            </p>
+          } @else {
+            <p class="missing">
+              No project chosen yet. Choose the project that findings are reported to.
+            </p>
+          }
+
+          <form class="row" (ngSubmit)="searchProjects()">
+            <label for="project-query">Search projects</label>
+            <input
+              id="project-query"
+              name="query"
+              type="search"
+              maxlength="100"
+              [(ngModel)]="projectQuery"
+            />
+            <button type="submit" class="secondary" [disabled]="searching()">Search</button>
+          </form>
+
+          @if (projectError(); as message) {
+            <p class="field-error" role="alert">{{ message }}</p>
+          }
+          @if (projects(); as list) {
+            @if (list.length === 0) {
+              <p class="hint">No projects found that the connected account can create issues in.</p>
+            } @else {
+              <ul class="projects">
+                @for (project of list; track project.id) {
+                  <li>
+                    <span
+                      >{{ project.name }} <span class="hint">{{ project.key }}</span></span
+                    >
+                    <button
+                      type="button"
+                      class="secondary"
+                      (click)="selectProject(project.key)"
+                      [disabled]="busy() || c.project?.id === project.id"
+                    >
+                      {{ c.project?.id === project.id ? 'Selected' : 'Select' }}
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+            @if (projectsHasMore()) {
+              <p class="hint">Only the first 50 matches are shown. Search to narrow them down.</p>
+            }
+          }
+
+          <form class="row" (ngSubmit)="selectProject(manualKey)">
+            <label for="project-key">Or enter a project key</label>
+            <input
+              id="project-key"
+              name="projectKey"
+              maxlength="100"
+              autocomplete="off"
+              [(ngModel)]="manualKey"
+            />
+            <button type="submit" [disabled]="busy() || !manualKey.trim()">Use key</button>
+          </form>
+        </section>
+      }
+    }
+  }
+</main>
