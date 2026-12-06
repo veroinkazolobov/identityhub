@@ -50,11 +50,23 @@ flowchart LR
 ## Quick start
 
 ```bash
+git clone https://github.com/veroinkazolobov/identityhub
+cd identityhub
 npm run setup   # install all dependencies, build frontend and backend, create and migrate the SQLite database, seed demo users
 npm start       # serves the API and the built UI at http://localhost:3000
 ```
 
-Open http://localhost:3000 and sign in with a [demo user](#demo-users). No `backend/.env` is needed for this: without one, the app runs on defaults and without Jira. The Jira page then reports that Jira is not configured, and the findings form explains that Jira must be connected first. To enable Jira, add the settings described in [Connecting Jira](#connecting-jira) and restart; no rebuild is needed.
+Run all commands in this README from the repository root (the `identityhub` folder).
+
+Open http://localhost:3000 and sign in with a [demo user](#demo-users). No `backend/.env` is needed for this: without one, the app runs on defaults and without Jira. To enable Jira, add the settings described in [Connecting Jira](#connecting-jira) and restart; no rebuild is needed.
+
+The **Findings** page (the start page) shows the report form and **Recent tickets** only when Jira is ready to use:
+
+- **Jira not configured on the server:** only a message that an administrator must set the Jira OAuth variables. The **Jira** page shows the same message.
+- **Jira configured, but the organization is not ready:** only a message naming the missing step (connect Jira, choose a site or a project, or reconnect Jira), with a link to the **Jira** page.
+- **Jira status could not be loaded:** the form and Recent tickets are shown anyway, and the server refuses a finding it cannot send to Jira.
+
+This only hides the list: stored findings are not changed or deleted, and Recent tickets shows them again once Jira is ready with the same project.
 
 For a full check: sign in, connect Jira ([Connecting Jira](#connecting-jira)), report a finding, then create an API key and send one through the API ([Using the API](#using-the-api)).
 
@@ -95,7 +107,7 @@ Every variable is optional except as noted. Without the file, the app runs on th
 | Variable | Default | Purpose |
 |---|---|---|
 | `NODE_ENV` | `development` | `development`, `test` or `production`. The seed script refuses to run in `production`. |
-| `PORT` | `3000` | HTTP port for the API and the built UI. |
+| `PORT` | `3000` | HTTP port for the API and the built UI. If you change it, set `APP_URL` to the same port (for example `PORT=3100` with `APP_URL=http://localhost:3100`), and use the matching callback URL in the Atlassian app ([Connecting Jira](#connecting-jira)). With `npm start`, the UI and API are both served on `PORT`. In development mode (`npm run dev`), the Angular dev server's `/api` proxy (`frontend/proxy.conf.json`) always targets port 3000, so keep `PORT` at 3000 there. |
 | `APP_URL` | `http://localhost:3000` | Public origin of the app. Determines the OAuth callback URL, and over `https` turns on `Secure` and `__Host-` session cookies and HSTS. |
 | `DATABASE_URL` | `file:./prisma/dev.db` | SQLite file; must start with `file:`. Relative paths are resolved against `backend/`. |
 | `SESSION_ABSOLUTE_TTL` | `12h` | Maximum session lifetime (`30m`, `2h`, `1d` format). |

@@ -44,6 +44,8 @@ export class Home {
 
   /** The Jira connection; null while loading or if it couldn't be loaded. */
   protected readonly connection = signal<JiraConnection | null>(null);
+  /** Until the connection has loaded (or failed to), neither section is shown. */
+  protected readonly connectionLoading = signal(true);
   /** Where issues go, when Jira is ready for it. */
   protected readonly target = computed(() => {
     const c = this.connection();
@@ -53,6 +55,29 @@ export class Home {
   });
   /** Known not to be ready (loaded, but no usable project). */
   protected readonly notReady = computed(() => this.connection() !== null && !this.target());
+  /**
+   * What the page shows. The form and recent tickets appear only when Jira is
+   * ready, or when its state is unknown (the request failed: the server decides).
+   */
+  protected readonly view = computed(() => {
+    if (this.connectionLoading()) return 'loading';
+    const c = this.connection();
+    if (c === null || this.target()) return 'ready';
+    return c.status === 'NOT_CONFIGURED' ? 'not-configured' : 'not-ready';
+  });
+  /** What the organization must do in the Jira settings first (view 'not-ready'). */
+  protected readonly setupStep = computed(() => {
+    switch (this.connection()?.status) {
+      case 'NEEDS_RECONNECT':
+        return 'Jira must be reconnected: Atlassian no longer accepts the stored authorization. Reconnect Jira in';
+      case 'SITE_REQUIRED':
+        return 'Choose a Jira site and a project in';
+      case 'ACTIVE':
+        return 'Choose a Jira project in';
+      default:
+        return 'Connect Jira and choose a project in';
+    }
+  });
 
   /** Recent tickets: null until first loaded. */
   protected readonly recent = signal<RecentFinding[] | null>(null);
@@ -213,6 +238,8 @@ export class Home {
     } catch {
       // Unknown state: the form stays usable and the server decides.
       this.connection.set(null);
+    } finally {
+      this.connectionLoading.set(false);
     }
   }
 

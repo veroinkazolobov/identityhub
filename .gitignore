@@ -51,9 +51,11 @@ Thumbs.db
 !.vscode/tasks.json
 *.sublime-workspace
 
-# AI agent skill packs (local tooling, not part of the project)
+# AI agent skill packs and instruction files (local tooling, not part of the project)
 **/.claude/skills/
 **/.agents/skills/
+AGENTS.md
+CLAUDE.md
 
 # Temp / runtime
 .temp/

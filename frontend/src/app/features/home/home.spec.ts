@@ -237,12 +237,6 @@ describe('Home: report a finding', () => {
       expect(document.activeElement).toBe(el().querySelector('input[type=checkbox]'));
     });
 
-    it('not ready: the hint says why', async () => {
-      await setup({ status: 'NOT_CONNECTED' });
-      await fill('t', 'd');
-      expect(hint()).toBe('Connect Jira and choose a project first.');
-    });
-
     it('a cleared form after success shows no errors', async () => {
       await setup();
       findings.create.mockResolvedValue(FINDING);
@@ -422,15 +416,77 @@ describe('Home: report a finding', () => {
     await settle();
   });
 
-  it.each<JiraConnection>([
-    { status: 'NOT_CONNECTED' },
-    { ...READY, project: null },
-    { ...READY, status: 'NEEDS_RECONNECT' },
-  ])('not ready ($status): points to the settings, no submit', async (connection) => {
-    await setup(connection);
-    expect(text()).toContain('choose a project in Jira connection settings');
-    await fill('t', 'd');
-    expect(submitButton().disabled).toBe(true);
+  describe('Jira availability', () => {
+    const form = () => el().querySelector('form');
+    const recentPanel = () => el().querySelector('section[aria-labelledby=recent-heading]');
+    const settingsLink = () => el().querySelector('main a[href="/settings/jira"]');
+
+    it('ready: shows the form and recent tickets', async () => {
+      await setup(READY, [row(1)]);
+      expect(form()).not.toBeNull();
+      expect(recentPanel()).not.toBeNull();
+      expect(text()).not.toContain('before reporting findings');
+    });
+
+    it('while the connection loads: neither the form nor recent tickets', () => {
+      jira.getConnection.mockReset();
+      jira.getConnection.mockReturnValue(new Promise(() => {}));
+      findings.recent.mockReset();
+      findings.recent.mockResolvedValue([row(1)]);
+      TestBed.configureTestingModule({
+        imports: [Home],
+        providers: [
+          provideRouter([]),
+          { provide: JiraService, useValue: jira },
+          { provide: FindingsService, useValue: findings },
+          { provide: AuthService, useValue: { session: signal(null), logout: vi.fn() } },
+        ],
+      });
+      fixture = TestBed.createComponent(Home);
+      fixture.detectChanges();
+      expect(form()).toBeNull();
+      expect(recentPanel()).toBeNull();
+      expect(el().querySelector('.notice')).toBeNull();
+    });
+
+    it('not configured on the server: only the administrator message', async () => {
+      await setup({ status: 'NOT_CONFIGURED' }, [row(1)]);
+      expect(text()).toContain(
+        'Jira is not configured on this server. An administrator must set the Jira OAuth variables',
+      );
+      expect(form()).toBeNull();
+      expect(recentPanel()).toBeNull();
+      expect(text()).not.toContain('Finding 1');
+      expect(settingsLink()).toBeNull();
+    });
+
+    it.each<[string, JiraConnection, string]>([
+      ['NOT_CONNECTED', { status: 'NOT_CONNECTED' }, 'Connect Jira and choose a project in'],
+      [
+        'SITE_REQUIRED',
+        { ...READY, status: 'SITE_REQUIRED', site: null, project: null },
+        'Choose a Jira site and a project in',
+      ],
+      ['ACTIVE without a project', { ...READY, project: null }, 'Choose a Jira project in'],
+      ['NEEDS_RECONNECT', { ...READY, status: 'NEEDS_RECONNECT' }, 'Jira must be reconnected'],
+    ])(
+      'not ready (%s): says what to do in the settings, hides both sections',
+      async (_, connection, message) => {
+        await setup(connection, [row(1)]);
+        expect(text()).toContain(message);
+        expect(text()).toContain('Jira connection settings before reporting findings.');
+        expect(settingsLink()).not.toBeNull();
+        expect(form()).toBeNull();
+        expect(recentPanel()).toBeNull();
+        expect(text()).not.toContain('Finding 1');
+      },
+    );
+
+    it('NEEDS_RECONNECT asks to reconnect, not to connect', async () => {
+      await setup({ ...READY, status: 'NEEDS_RECONNECT' });
+      expect(text()).toContain('Reconnect Jira in Jira connection settings');
+      expect(text()).not.toContain('Connect Jira and choose');
+    });
   });
 
   it('if the connection cannot be loaded, the server decides', async () => {
@@ -459,7 +515,8 @@ describe('Home: report a finding', () => {
         ],
       });
       fixture = TestBed.createComponent(Home);
-      fixture.detectChanges();
+      // The connection loads first; the tickets are still loading.
+      await settle();
       expect(recentSection().querySelectorAll('.skeleton-row')).toHaveLength(3);
       expect(recentSection().querySelector('[aria-busy=true]')).not.toBeNull();
       expect(rows()).toHaveLength(0);
@@ -496,8 +553,8 @@ describe('Home: report a finding', () => {
       expect(recentText()).toContain('No tickets yet. Report a finding to create one.');
     });
 
-    it('empty without a project: links to the Jira settings', async () => {
-      await setup({ ...READY, project: null }, []);
+    it('empty, connection unknown: links to the Jira settings', async () => {
+      await setup(new Error('network'), []);
       expect(recentText()).toContain('No Jira project selected');
       expect(recentSection().querySelector('a[href="/settings/jira"]')).not.toBeNull();
     });

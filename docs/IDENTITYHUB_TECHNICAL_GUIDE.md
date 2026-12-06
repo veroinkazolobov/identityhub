@@ -1197,7 +1197,14 @@ Each flow refers to the section that details the mechanism.
 - **Side effects:** `projectId`, `projectKey`, `projectName` and `issueTypeId` on the `JiraConnection`. The selection is shared by the whole organization.
 
 ### 12.5 Creating a finding in the UI
-1. `Home` loads the connection and the recent tickets in parallel. If there is no project – `notReady`, and the button is disabled with an explanation (`submitHint`).
+1. `Home` loads the connection (`GET /api/jira/connection`) and the recent tickets in parallel. The `view` signal decides what the page shows:
+   - **Loading:** until the connection status arrives, neither the form nor Recent tickets is shown, so nothing appears and then disappears.
+   - **`NOT_CONFIGURED`** (server level: no `JIRA_*` variables): only the administrator message, the same as on the Jira page, without a settings link, since no user can fix this in the UI.
+   - **Organization level, not ready:** only a message naming the missing step, with a link to `/settings/jira`. `NOT_CONNECTED`: connect Jira and choose a project. `SITE_REQUIRED`: choose a site and a project. `ACTIVE` without a project: choose a project. `NEEDS_RECONNECT`: Jira must be reconnected, because Atlassian no longer accepts the stored authorization.
+   - **Ready** (`ACTIVE` with a site and a project): the form, with the target project and site, and Recent tickets.
+   - **Status request failed:** the form and Recent tickets are shown as when ready. The server decides on submit and answers with an error code if Jira cannot be used ([9](#9-external-findings-api)).
+
+   Stored findings are not changed or deleted; the list is only hidden. Once Jira is ready, it shows the selected project's findings again ([7.3](#73-recent-tickets)).
 2. Filling in the form → `POST /api/findings` ([7.2](#72-the-creation-flow-and-transaction-boundaries)).
 3. Outcomes:
    - **created:** a link to the issue, the form is reset, recent tickets are refreshed.
@@ -1208,7 +1215,7 @@ Each flow refers to the section that details the mechanism.
 ### 12.6 Viewing recent tickets
 1. `GET /api/findings` → up to 10 of the organization's findings in the selected project, from the database only ([7.3](#73-recent-tickets)).
 2. "Refresh" reloads. A failure keeps the previous list, marked as stale (`opacity`).
-3. No project → an empty list with a link to the settings.
+3. The list is shown only when Jira is ready, or when the connection status could not be loaded ([12.5](#125-creating-a-finding-in-the-ui)). In the latter case, an empty list shows a link to the settings.
 
 ### 12.7 Creating an API key
 1. `/settings/api-keys` → `GET /api/api-keys` (pages of 10, `PAGE_SIZE`).
@@ -1387,7 +1394,7 @@ See [Section 8](#8-api-keys). Security highlights:
 - No integration test against a real Atlassian. Atlassian's behavior (rotation, leeway, `/myself` with multiple sites) is based on documentation, not on an automated test.
 - No load tests, and no test of several instances sharing a database, beyond the two-process simulation in jira-token.
 - Code coverage was not measured. **Not verified** whether a coverage threshold exists.
-- The tests were **not run** as part of writing this document. They were run afterwards, as part of the final project verification: 264 backend unit tests, 305 backend e2e tests and 287 frontend unit tests, all passing.
+- The tests were **not run** as part of writing this document. They were run afterwards, as part of the final project verification: 264 backend unit tests, 305 backend e2e tests and 291 frontend unit tests, all passing.
 
 Running: `npm test` from the root (backend unit, backend e2e, frontend). `npm run lint` runs oxlint and the backend typecheck.
 
