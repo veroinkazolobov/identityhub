@@ -1,31 +1,5 @@
 /* Global styles. No critical-CSS inlining (angular.json): it needs an inline
    script, which the Content-Security-Policy blocks. */
-:root {
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
-  color: #1a1a2e;
-}
-
-body {
-  margin: 0;
-  background: #f6f7fb;
-}
-
-button {
-  padding: 0.5rem 1rem;
-  font: inherit;
-  color: #fff;
-  background: #2f4ec4;
-  border: 0;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
+@use 'styles/tokens';
+@use 'styles/base';
+@use 'styles/components';

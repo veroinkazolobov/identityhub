@@ -1,38 +1,54 @@
 <main class="login">
-  <h1>IdentityHub</h1>
-  <p class="subtitle">Sign in to report non-human identity findings to Jira.</p>
+  <p class="wordmark" aria-hidden="true">IdentityHub</p>
 
-  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
-    <label for="email">Email</label>
-    <input
-      id="email"
-      type="email"
-      formControlName="email"
-      autocomplete="username"
-      [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched"
-    />
-    @if (form.controls.email.invalid && form.controls.email.touched) {
-      <p class="field-error">Enter a valid email address.</p>
-    }
+  <div class="login-card">
+    <h1>Sign in to IdentityHub</h1>
+    <p class="subtitle">Report non-human identity findings to Jira.</p>
 
-    <label for="password">Password</label>
-    <input
-      id="password"
-      type="password"
-      formControlName="password"
-      autocomplete="current-password"
-      [attr.aria-invalid]="form.controls.password.invalid && form.controls.password.touched"
-    />
-    @if (form.controls.password.invalid && form.controls.password.touched) {
-      <p class="field-error">Enter your password.</p>
-    }
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      @if (authError(); as message) {
+        <p class="alert alert-danger" id="login-error" role="alert">{{ message }}</p>
+      }
 
-    @if (error(); as message) {
-      <p class="form-error" role="alert">{{ message }}</p>
-    }
+      <div class="field">
+        <label for="email">Email</label>
+        <input
+          #emailInput
+          id="email"
+          type="email"
+          formControlName="email"
+          autocomplete="username"
+          spellcheck="false"
+          [attr.aria-invalid]="fieldError('email') ? 'true' : null"
+          [attr.aria-describedby]="fieldError('email') ? 'email-error' : null"
+        />
+        @if (fieldError('email'); as message) {
+          <p class="field-error" id="email-error">{{ message }}</p>
+        }
+      </div>
 
-    <button type="submit" [disabled]="submitting()">
-      {{ submitting() ? 'Signing in…' : 'Sign in' }}
-    </button>
-  </form>
+      <div class="field">
+        <label for="password">Password</label>
+        <input
+          #passwordInput
+          id="password"
+          type="password"
+          formControlName="password"
+          autocomplete="current-password"
+          [attr.aria-invalid]="fieldError('password') ? 'true' : null"
+          [attr.aria-describedby]="fieldError('password') ? 'password-error' : null"
+        />
+        @if (fieldError('password'); as message) {
+          <p class="field-error" id="password-error">{{ message }}</p>
+        }
+      </div>
+
+      <!-- Pressing the mouse here doesn't take focus from the field first. The
+           field's blur would show its error, move the button down, and the
+           click would miss it. -->
+      <button type="submit" [disabled]="submitting()" (mousedown)="$event.preventDefault()">
+        {{ submitting() ? 'Signing in…' : 'Sign in' }}
+      </button>
+    </form>
+  </div>
 </main>

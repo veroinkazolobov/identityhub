@@ -1,115 +1,211 @@
-<main class="settings">
-  <p><a routerLink="/">← Back</a></p>
-  <h1>API keys</h1>
-  <p class="hint">
-    External systems such as scanners and CI pipelines use an API key to report findings to
-    <code>POST /api/v1/findings</code>. A key acts as the user who created it, in this organization,
-    and works for that endpoint only.
-  </p>
+<main class="page">
+  <div class="page-header">
+    <h1>API keys</h1>
+    <p class="page-description">
+      External systems such as scanners and CI pipelines use an API key to report findings to
+      <code>POST /api/v1/findings</code>. A key acts as the user who created it, in this
+      organization, and works for that endpoint only.
+    </p>
+  </div>
 
   @if (notice(); as n) {
-    <p [class]="'notice ' + n.kind" [attr.role]="n.kind === 'error' ? 'alert' : 'status'">
+    <p
+      id="api-keys-notice"
+      tabindex="-1"
+      [class]="'notice ' + n.kind"
+      [attr.role]="n.kind === 'error' ? 'alert' : 'status'"
+    >
       {{ n.text }}
     </p>
   }
 
   @if (newKey(); as created) {
-    <section class="card new-key" aria-labelledby="new-key-heading">
-      <h2 id="new-key-heading">New API key "{{ created.name }}"</h2>
+    <!-- The one-time secret replaces the form until the user confirms saving it. -->
+    <section class="panel new-key" aria-labelledby="new-key-heading">
+      <h2 id="new-key-heading" tabindex="-1">API key "{{ created.name }}" created</h2>
       <p>
-        <strong>Copy it now: it won't be shown again.</strong> IdentityHub stores only a hash of it.
+        <strong>Copy this key now and store it somewhere safe,</strong> such as your CI system's
+        secret store. IdentityHub keeps only a hash of it, so it can't be shown again.
       </p>
-      <label for="new-key" class="visually-hidden">The new API key</label>
-      <input id="new-key" readonly [value]="created.key" (focus)="$any($event.target).select()" />
-      <div class="actions">
+      <label for="new-key" class="label">Secret key</label>
+      <div class="secret-row">
+        <input
+          id="new-key"
+          readonly
+          spellcheck="false"
+          autocomplete="off"
+          [value]="created.key"
+          (focus)="$any($event.target).select()"
+        />
         <button type="button" (click)="copy(created.key)">Copy</button>
-        <button type="button" class="secondary" (click)="dismissKey()">Done</button>
-        @if (copied() === 'yes') {
-          <span role="status">Copied.</span>
-        } @else if (copied() === 'failed') {
-          <span role="alert">Copying failed: select the key and copy it yourself.</span>
-        }
       </div>
+      <p class="copy-status" aria-live="polite">
+        @if (copied() === 'yes') {
+          <span class="copied">Copied to the clipboard.</span>
+        } @else if (copied() === 'failed') {
+          <span class="field-error" role="alert"
+            >Copying failed: select the key and copy it yourself.</span
+          >
+        }
+      </p>
+      <div class="acknowledge">
+        <button type="button" class="secondary" (click)="acknowledge()">I've saved this key</button>
+        <p class="hint">Until then, no other key can be created here.</p>
+      </div>
+    </section>
+  } @else {
+    <section class="panel" aria-labelledby="create-heading">
+      <h2 id="create-heading">Create a key</h2>
+      <form class="create-form" (ngSubmit)="create()">
+        <div class="field">
+          <label for="key-name">Name</label>
+          <div class="create-row">
+            <input
+              id="key-name"
+              name="name"
+              maxlength="100"
+              autocomplete="off"
+              placeholder="e.g. CI scanner"
+              aria-describedby="key-name-hint"
+              [(ngModel)]="name"
+            />
+            <button type="submit" [disabled]="busy() || !name.trim()">
+              {{ busy() ? 'Creating…' : 'Create key' }}
+            </button>
+          </div>
+          <p class="hint" id="key-name-hint">Name it after the system that will use it.</p>
+        </div>
+      </form>
     </section>
   }
 
-  <section class="card" aria-labelledby="create-heading">
-    <h2 id="create-heading">Create a key</h2>
-    <form class="row" (ngSubmit)="create()">
-      <label for="key-name">Name</label>
-      <input
-        id="key-name"
-        name="name"
-        maxlength="100"
-        autocomplete="off"
-        placeholder="e.g. CI scanner"
-        [(ngModel)]="name"
-      />
-      <button type="submit" [disabled]="busy() || !name.trim()">Create key</button>
-    </form>
-  </section>
-
-  <section class="card" aria-labelledby="keys-heading">
+  <section class="panel" aria-labelledby="keys-heading">
     <h2 id="keys-heading">Keys</h2>
     @if (loadFailed()) {
-      <p role="alert">
+      <p class="notice error" role="alert">
         The API keys could not be loaded.
-        <button type="button" class="secondary" (click)="load()">Try again</button>
+        <button type="button" class="link" (click)="load()">Try again</button>
       </p>
     } @else if (keys(); as list) {
       @if (list.length === 0) {
         <p class="hint">No API keys yet.</p>
       } @else {
-        <table class="keys">
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Key</th>
-              <th scope="col">Created</th>
-              <th scope="col">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (k of list; track k.id) {
-              <tr [class.revoked]="k.revokedAt">
-                <td>{{ k.name }}</td>
-                <td>
-                  <code>{{ k.preview }}</code>
-                </td>
-                <td>
-                  <time [attr.datetime]="k.createdAt">{{ k.createdAt | date: 'medium' }}</time>
-                  <span class="hint"> by {{ k.createdBy.displayName }}</span>
-                </td>
-                <td>
-                  @if (k.revokedAt) {
-                    Revoked {{ k.revokedAt | date: 'medium' }}
-                  } @else if (confirming() === k.id) {
-                    <span>Revoke "{{ k.name }}"? Systems using it stop working.</span>
-                    <button type="button" class="danger" (click)="revoke(k)" [disabled]="busy()">
-                      Revoke
-                    </button>
-                    <button type="button" class="secondary" (click)="confirming.set(null)">
-                      Cancel
-                    </button>
-                  } @else {
-                    Active
-                    <button
-                      type="button"
-                      class="secondary"
-                      (click)="confirming.set(k.id)"
-                      [disabled]="busy()"
-                    >
-                      Revoke…
-                    </button>
-                  }
-                </td>
+        <!-- A narrow window scrolls the table here, not the whole page. Every
+             row's action is a button, so the keyboard reaches it all the same. -->
+        <div class="table-scroll">
+          <table class="table keys">
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Key</th>
+                <th scope="col">Created</th>
+                <th scope="col">Status</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
               </tr>
-            }
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              @for (k of pageKeys(); track k.id) {
+                <tr [class.revoked]="k.revokedAt">
+                  <td class="name">{{ k.name }}</td>
+                  <td class="key">
+                    <code class="chip">{{ k.preview }}</code>
+                  </td>
+                  <td class="created">
+                    <time [attr.datetime]="k.createdAt" [title]="k.createdAt | shortDate: 'full'">{{
+                      k.createdAt | shortDate
+                    }}</time>
+                    <span class="by"> by {{ k.createdBy.displayName }}</span>
+                  </td>
+                  <td class="status">
+                    @if (k.revokedAt) {
+                      <span class="badge">Revoked</span>
+                      <time
+                        class="revoked-at"
+                        [attr.datetime]="k.revokedAt"
+                        [title]="k.revokedAt | shortDate: 'full'"
+                        >{{ k.revokedAt | shortDate }}</time
+                      >
+                    } @else {
+                      <span class="badge badge-success">Active</span>
+                    }
+                  </td>
+                  <td class="actions">
+                    @if (!k.revokedAt) {
+                      @if (confirming() === k.id) {
+                        <div class="revoke-confirm">
+                          <p>Revoke "{{ k.name }}"? Systems using it stop working.</p>
+                          <div class="revoke-buttons">
+                            <button
+                              type="button"
+                              class="danger btn-sm"
+                              (click)="revoke(k)"
+                              [disabled]="busy()"
+                            >
+                              Yes, revoke
+                            </button>
+                            <button
+                              type="button"
+                              class="ghost btn-sm"
+                              [id]="'cancel-revoke-' + k.id"
+                              (click)="cancelRevoke(k)"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      } @else {
+                        <button
+                          type="button"
+                          class="ghost btn-sm revoke"
+                          [id]="'revoke-' + k.id"
+                          [attr.aria-label]="'Revoke ' + k.name"
+                          (click)="startRevoke(k)"
+                          [disabled]="busy()"
+                        >
+                          Revoke
+                        </button>
+                      }
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        @if (list.length > PAGE_SIZE) {
+          <nav class="pagination" aria-label="API key pages">
+            <p class="pagination-range" aria-live="polite">
+              {{ range()
+              }}<span class="visually-hidden">, page {{ page() + 1 }} of {{ pageCount() }}</span>
+            </p>
+            <div class="pagination-buttons">
+              <button
+                type="button"
+                class="secondary btn-sm"
+                (click)="goToPage(page() - 1)"
+                [disabled]="page() === 0"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                class="secondary btn-sm"
+                (click)="goToPage(page() + 1)"
+                [disabled]="page() >= pageCount() - 1"
+              >
+                Next
+              </button>
+            </div>
+          </nav>
+        }
       }
     } @else {
-      <p aria-busy="true">Loading…</p>
+      <div class="skeleton" aria-busy="true" aria-label="Loading API keys">
+        @for (row of [1, 2, 3]; track row) {
+          <div class="skeleton-row"></div>
+        }
+      </div>
     }
   </section>
 </main>

@@ -1,49 +1,46 @@
+// Sign-in: the wordmark over one flat bordered card, centred near the top.
 .login {
-  max-width: 22rem;
-  margin: 4rem auto;
-  padding: 2rem;
-  background: #fff;
-  border-radius: 8px;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+  width: 100%;
+  max-width: calc(24rem + 2 * var(--space-4));
+  margin: 0 auto;
+  padding: clamp(var(--space-8), 12vh, 7rem) var(--space-4) var(--space-12);
+}
+
+.wordmark {
+  margin: 0 0 var(--space-6);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.015em;
+  text-align: center;
+}
+
+.login-card {
+  padding: var(--space-8);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+h1 {
+  margin: 0;
+  font-size: var(--text-md);
 }
 
 .subtitle {
-  margin-top: 0;
-  color: #555;
+  margin: var(--space-1) 0 var(--space-6);
+  color: var(--color-text-muted);
 }
 
-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-label {
-  margin-top: 0.6rem;
-  font-weight: 600;
+.alert {
+  margin-bottom: var(--space-4);
+  color: var(--color-danger);
 }
 
 input {
-  padding: 0.5rem;
-  font: inherit;
-  border: 1px solid #bbb;
-  border-radius: 4px;
+  width: 100%;
 }
 
-input[aria-invalid='true'] {
-  border-color: #b00020;
-}
-
-.field-error,
-.form-error {
-  margin: 0;
-  color: #b00020;
-}
-
-.form-error {
-  margin-top: 0.6rem;
-}
-
-button {
-  margin-top: 1rem;
+button[type='submit'] {
+  width: 100%;
+  margin-top: var(--space-6);
 }

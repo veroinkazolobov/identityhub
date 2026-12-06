@@ -1,6 +1,11 @@
-<main class="settings">
-  <p><a routerLink="/">← Back</a></p>
-  <h1>Jira connection</h1>
+<main class="page">
+  <div class="page-header">
+    <h1>Jira connection</h1>
+    <p class="page-description">
+      Connect your organization's Jira Cloud site and choose the project that findings are reported
+      to.
+    </p>
+  </div>
 
   @if (notice(); as n) {
     <p [class]="'notice ' + n.kind" [attr.role]="n.kind === 'error' ? 'alert' : 'status'">
@@ -9,14 +14,20 @@
   }
 
   @if (loadFailed()) {
-    <section class="card">
-      <p>The Jira connection could not be loaded.</p>
-      <button type="button" (click)="load()">Try again</button>
-    </section>
+    <p class="notice error" role="alert">
+      The Jira connection could not be loaded.
+      <button type="button" class="link" (click)="load()">Try again</button>
+    </p>
   } @else {
     @switch (connection()?.status) {
       @case (undefined) {
-        <p aria-busy="true">Loading…</p>
+        <section class="card">
+          <div class="skeleton" aria-busy="true" aria-label="Loading the Jira connection">
+            @for (row of [1, 2, 3]; track row) {
+              <div class="skeleton-row"></div>
+            }
+          </div>
+        </section>
       }
       @case ('NOT_CONFIGURED') {
         <section class="card">
@@ -64,7 +75,7 @@
       }
 
       @if (c.status === 'NEEDS_RECONNECT') {
-        <section class="card warning" role="alert">
+        <section class="card reconnect" role="alert">
           <p>
             <strong>Jira must be reconnected.</strong> Atlassian no longer accepts the stored
             authorization (it was revoked, expired, or a token refresh could not be confirmed).
@@ -76,8 +87,9 @@
       @if (
         c.status === 'ACTIVE' || c.status === 'SITE_REQUIRED' || c.status === 'NEEDS_RECONNECT'
       ) {
-        <section class="card">
-          <dl>
+        <section class="card" aria-labelledby="connection-heading">
+          <h2 id="connection-heading">Connection</h2>
+          <dl class="details">
             @if (c.site; as site) {
               <dt>Jira site</dt>
               <dd>
@@ -85,7 +97,12 @@
               </dd>
             }
             <dt>Connected by</dt>
-            <dd>{{ c.connectedBy.displayName }}, {{ c.connectedAt | date: 'medium' }}</dd>
+            <dd>
+              {{ c.connectedBy.displayName }},
+              <time [attr.datetime]="c.connectedAt" [title]="c.connectedAt | shortDate: 'full'">{{
+                c.connectedAt | shortDate
+              }}</time>
+            </dd>
           </dl>
           <button type="button" class="secondary" (click)="disconnect()" [disabled]="busy()">
             Disconnect
@@ -98,72 +115,188 @@
       }
 
       @if (c.status === 'ACTIVE') {
-        <section class="card" aria-labelledby="project-heading">
+        <section class="panel" aria-labelledby="project-heading">
           <h2 id="project-heading">Jira project</h2>
-          @if (c.project; as project) {
-            <p>
-              New issues are created in <strong>{{ project.name }}</strong> ({{ project.key }}).
-              This applies to everyone in your organization.
-            </p>
+          @if (c.project; as current) {
+            <div class="current-project">
+              <div class="current-text">
+                <p class="current-label">Current project</p>
+                <p class="current-name">
+                  <strong>{{ current.name }}</strong>&ngsp;<code class="chip">{{
+                    current.key
+                  }}</code>
+                </p>
+                <p class="hint">
+                  New issues are created in {{ current.name }} ({{ current.key }}). This applies to
+                  everyone in your organization.
+                </p>
+              </div>
+              @if (!pickerVisible()) {
+                <button
+                  type="button"
+                  class="secondary"
+                  id="change-project"
+                  aria-controls="project-picker"
+                  [attr.aria-expanded]="false"
+                  (click)="openPicker()"
+                >
+                  Change project
+                </button>
+              }
+            </div>
           } @else {
             <p class="missing">
-              No project chosen yet. Choose the project that findings are reported to.
+              <strong>No project chosen yet.</strong> IdentityHub creates a Jira issue in this
+              project for every finding, so choose one before reporting findings.
             </p>
           }
 
-          <form class="row" (ngSubmit)="searchProjects()">
-            <label for="project-query">Search projects</label>
-            <input
-              id="project-query"
-              name="query"
-              type="search"
-              maxlength="100"
-              [(ngModel)]="projectQuery"
-            />
-            <button type="submit" class="secondary" [disabled]="searching()">Search</button>
-          </form>
+          @if (pickerVisible()) {
+            <div
+              class="picker"
+              id="project-picker"
+              role="group"
+              aria-labelledby="picker-heading"
+              (keydown.escape)="onPickerEscape()"
+            >
+              <div class="picker-head">
+                <h3 id="picker-heading">
+                  {{ c.project ? 'Choose another project' : 'Choose a project' }}
+                </h3>
+                @if (c.project) {
+                  <button
+                    type="button"
+                    class="ghost btn-sm"
+                    (click)="closePicker()"
+                    [disabled]="busy()"
+                  >
+                    Cancel
+                  </button>
+                }
+              </div>
 
-          @if (projectError(); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-          @if (projects(); as list) {
-            @if (list.length === 0) {
-              <p class="hint">No projects found that the connected account can create issues in.</p>
-            } @else {
-              <ul class="projects">
-                @for (project of list; track project.id) {
-                  <li>
-                    <span
-                      >{{ project.name }} <span class="hint">{{ project.key }}</span></span
-                    >
+              @if (saveError(); as message) {
+                <p class="alert alert-danger" id="project-save-error" role="alert" tabindex="-1">
+                  {{ message }} The current project was not changed.
+                </p>
+              }
+
+              <form class="search" (ngSubmit)="searchJira()" role="search">
+                <label for="project-query">Search projects</label>
+                <div class="search-row">
+                  <input
+                    id="project-query"
+                    name="query"
+                    type="search"
+                    maxlength="100"
+                    autocomplete="off"
+                    placeholder="Name or key"
+                    aria-describedby="project-list-status"
+                    [ngModel]="query()"
+                    (ngModelChange)="onQuery($event)"
+                  />
+                  @if (canSearchJira()) {
+                    <button type="submit" class="secondary" [disabled]="searching()">
+                      Search all of Jira
+                    </button>
+                  }
+                </div>
+              </form>
+
+              <p class="list-status" id="project-list-status" role="status">{{ listStatus() }}</p>
+
+              @if (projectError(); as message) {
+                <div class="alert alert-danger" role="alert">
+                  <p>The projects could not be loaded: {{ message }}</p>
+                  <p>
                     <button
                       type="button"
-                      class="secondary"
-                      (click)="selectProject(project.key)"
-                      [disabled]="busy() || c.project?.id === project.id"
+                      class="link"
+                      (click)="retryProjects()"
+                      [disabled]="searching()"
                     >
-                      {{ c.project?.id === project.id ? 'Selected' : 'Select' }}
+                      Try again
                     </button>
-                  </li>
+                  </p>
+                </div>
+              } @else if (searching()) {
+                <div class="skeleton" aria-hidden="true">
+                  @for (row of [1, 2, 3, 4]; track row) {
+                    <div class="skeleton-row"></div>
+                  }
+                </div>
+              } @else if (matches().length === 0) {
+                @if (searchedFor() === null && !query().trim()) {
+                  <p class="hint empty">
+                    No projects found that the connected account can create issues in.
+                  </p>
+                } @else if (canSearchJira()) {
+                  <p class="hint empty">
+                    Only the first 50 projects were checked. Search all of Jira to look through the
+                    rest.
+                  </p>
+                } @else {
+                  <p class="hint empty">Check the spelling, or search by the project key.</p>
                 }
-              </ul>
-            }
-            @if (projectsHasMore()) {
-              <p class="hint">Only the first 50 matches are shown. Search to narrow them down.</p>
-            }
-          }
+              } @else {
+                <ul class="projects" aria-label="Projects">
+                  @for (p of visibleProjects(); track p.id) {
+                    <li [class.current]="c.project?.id === p.id">
+                      <span class="project-name" tabindex="-1">
+                        {{ p.name }} <code class="chip">{{ p.key }}</code>
+                      </span>
+                      <!-- A space, so "SEC" and "Current" aren't read as one word. -->
+                      &ngsp;
+                      @if (c.project?.id === p.id) {
+                        <span class="badge badge-info">Current</span>
+                      } @else {
+                        <button
+                          type="button"
+                          class="secondary btn-sm"
+                          [attr.aria-label]="'Use ' + p.name + ' (' + p.key + ')'"
+                          (click)="selectProject(p.key)"
+                          [disabled]="busy()"
+                        >
+                          {{ saving() === p.key ? 'Saving…' : 'Use' }}
+                        </button>
+                      }
+                    </li>
+                  }
+                </ul>
+                @if (remaining() > 0) {
+                  <button type="button" class="ghost btn-sm show-more" (click)="showMore()">
+                    Show more ({{ remaining() }} more)
+                  </button>
+                } @else if (limitHint(); as hint) {
+                  <p class="hint limit">{{ hint }}</p>
+                }
+              }
 
-          <form class="row" (ngSubmit)="selectProject(manualKey)">
-            <label for="project-key">Or enter a project key</label>
-            <input
-              id="project-key"
-              name="projectKey"
-              maxlength="100"
-              autocomplete="off"
-              [(ngModel)]="manualKey"
-            />
-            <button type="submit" [disabled]="busy() || !manualKey.trim()">Use key</button>
-          </form>
+              <details class="manual-key">
+                <summary>Can't find it? Enter a project key</summary>
+                <form class="key-form" (ngSubmit)="selectProject(manualKey)">
+                  <label for="project-key">Project key</label>
+                  <div class="search-row">
+                    <input
+                      id="project-key"
+                      name="projectKey"
+                      maxlength="100"
+                      autocomplete="off"
+                      placeholder="e.g. SEC"
+                      [(ngModel)]="manualKey"
+                    />
+                    <button
+                      type="submit"
+                      class="secondary"
+                      [disabled]="busy() || !manualKey.trim()"
+                    >
+                      {{ saving() && saving() === manualKey.trim() ? 'Saving…' : 'Use key' }}
+                    </button>
+                  </div>
+                </form>
+              </details>
+            </div>
+          }
         </section>
       }
     }

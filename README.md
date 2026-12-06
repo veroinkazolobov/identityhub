@@ -1,169 +1,158 @@
 # IdentityHub
 
-Report non-human identity (NHI) findings to Jira. Angular 22 frontend, NestJS 12
-backend, SQLite through Prisma 7, TypeScript throughout.
+IdentityHub is a web application for reporting **non-human identity (NHI) findings**, such as stale service accounts, leaked API keys or over-privileged tokens, as issues in an organization's Jira Cloud project. Security users sign in, connect their organization's Jira through Atlassian OAuth, choose the target project, and report findings from the UI. Scanners and CI pipelines report through a REST API with API keys. Each organization's users, Jira connection, findings and keys are kept separate from every other organization's.
 
-> **Status.** All required features are implemented: sign-in with server-side
-> sessions for several organizations, connecting an organization's Jira through
-> Atlassian OAuth 2.0 (3LO), choosing its Jira project, reporting findings as
-> Jira issues from the home page, the recent-tickets list, and the external
-> REST API with API keys and idempotency. The optional bonus, the NHI blog
-> digest, is not implemented.
+> **Status:** a take-home assignment, not a production deployment. This README describes what is implemented; the original assignment brief is not part of this repository. An optional NHI blog digest was not implemented. Known limitations are listed [below](#known-limitations).
 
-## Requirements
+## Features
 
-- Node.js 26 (see `.nvmrc`; 22.22.3+ and 24.15+ also work) and npm
-- For Jira: an Atlassian Cloud site and an OAuth 2.0 (3LO) app (below)
+| Area | What is implemented |
+|---|---|
+| **Authentication** | Email and password sign-in with server-side sessions in an `HttpOnly`, `SameSite=Lax` cookie (2 h idle and 12 h absolute lifetime by default). Passwords hashed with scrypt. Rate-limited login. CSRF protection for state-changing requests. |
+| **Multi-tenancy** | Every user belongs to one organization. The organization always comes from the server-side session or the API key, never from request input. Every tenant query is scoped by organization, and composite foreign keys stop a row from pointing at a user of another organization. |
+| **Jira integration** | Atlassian OAuth 2.0 (3LO). One connection per organization. Tokens encrypted at rest with AES-256-GCM and refreshed with rotation-safe handling. Site and project selection, validated against Jira. |
+| **Findings** | A title, description and optional severity become a Jira issue (labels `identityhub` and `severity-<level>`, description in Atlassian Document Format). The finding is stored only after Jira confirms the issue. Lost or ambiguous Jira responses are reported as "outcome unknown" and never retried automatically. |
+| **Recent tickets** | The organization's 10 newest findings in the currently selected project, read from IdentityHub's own database. |
+| **API keys** | Created and revoked in the UI. The whole key is shown once; only its SHA-256 hash is stored. A key acts as its creator, in the creator's organization. |
+| **External API** | `POST /api/v1/findings` with a Bearer API key, an optional `Idempotency-Key`, and a rate limit of 30 requests per minute per key. |
 
-## Setup
+## Architecture
 
-```bash
-npm run setup   # installs, builds, creates backend/prisma/dev.db, seeds demo users
-npm start       # http://localhost:3000 (API and built UI)
+A single NestJS process serves the REST API under `/api` and the built Angular app, so the browser talks to one origin. In development, the Angular dev server proxies `/api` to the backend.
+
+```mermaid
+flowchart LR
+    Browser["Angular SPA"] -- "same-origin /api, session cookie" --> API
+    Client["Scanner / CI"] -- "Bearer API key" --> API
+    subgraph Server["NestJS backend"]
+        API["Auth, Jira, Findings, API keys, Health modules"]
+        Static["Static Angular build"]
+    end
+    Browser -- "page load" --> Static
+    API -- "Prisma (libsql adapter)" --> DB[("SQLite")]
+    API -- "OAuth, token refresh" --> AtlAuth["auth.atlassian.com"]
+    API -- "Jira REST v3" --> AtlApi["api.atlassian.com"]
 ```
 
-For development with live reload, run `npm run dev`. The UI is at
-http://localhost:4200 and proxies `/api` to the API on port 3000.
+| Layer | Technology |
+|---|---|
+| Frontend | Angular 22 (standalone components, signals), TypeScript |
+| Backend | NestJS 12, `@nestjs/authentication` (sessions, API keys), `@nestjs/throttler`, Zod validation |
+| Database | SQLite through Prisma 7 with the libsql driver adapter |
+| Tests | Jest and Supertest (backend unit and end-to-end), Vitest through the Angular CLI (frontend unit) |
 
-Settings live in `backend/.env`. Copy `backend/.env.example` to create it; every
-variable is described there. Without it the app runs with defaults, and without
-Jira.
+## Prerequisites
+
+- **Node.js** 22.22.3+, 24.15+ or 26+ (`.nvmrc` pins 26), and npm.
+- **For Jira:** an Atlassian Cloud site with Jira, and an OAuth 2.0 (3LO) app in the Atlassian developer console (see [Connecting Jira](#connecting-jira)). The rest of the app runs without Jira.
+- Port **3000** free (and **4200** for development mode).
+
+## Quick start
+
+```bash
+npm run setup   # install all dependencies, build frontend and backend, create and migrate the SQLite database, seed demo users
+npm start       # serves the API and the built UI at http://localhost:3000
+```
+
+Open http://localhost:3000 and sign in with a [demo user](#demo-users). No `backend/.env` is needed for this: without one, the app runs on defaults and without Jira. The Jira page then reports that Jira is not configured, and the findings form explains that Jira must be connected first. To enable Jira, add the settings described in [Connecting Jira](#connecting-jira) and restart; no rebuild is needed.
+
+npm may print warnings about packages with install scripts during setup; the setup still completes. `npm start` serves the last build, so run `npm run build` after changing code.
+
+### Development mode
+
+```bash
+npm run dev     # backend with watch mode on :3000, Angular dev server on :4200
+```
+
+Run `npm run setup` once first: development mode does not create or seed the database. Open http://localhost:4200. After the Jira OAuth consent, the backend sends the browser back to port 4200, because `backend/.env.development` sets `FRONTEND_URL=http://localhost:4200`.
+
+### Useful scripts
+
+| Command | What it does |
+|---|---|
+| `npm run setup` | `npm install`, then `npm ci` for backend and frontend, build, `db:migrate`, `db:seed` |
+| `npm start` | Runs the built backend (`node dist/main`), which also serves the built UI |
+| `npm run dev` | Backend (`nest start --watch`) and frontend (`ng serve`) together |
+| `npm run build` | Builds the frontend, then the backend (including `prisma generate`) |
+| `npm run db:migrate` | Applies the Prisma migrations (`prisma migrate deploy`) |
+| `npm run db:seed` | Creates or updates the demo organizations and users (needs a backend build) |
+| `npm test` | Backend unit tests, backend end-to-end tests, frontend unit tests |
+| `npm run lint` | Backend lint (oxlint) and type check (`tsc`) |
+| `npm --prefix backend run db:reset` | **Deletes all data**, re-applies the migrations and re-seeds |
+
+## Configuration
+
+The backend reads `backend/.env`, which is git-ignored. Copy the template to create it:
+
+```bash
+cp backend/.env.example backend/.env
+```
+
+Every variable is optional except as noted. Without the file, the app runs on the defaults below and without Jira. Variables already set in the shell take precedence over the file. Startup fails with a clear message, without printing the rejected values, if a variable is invalid.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NODE_ENV` | `development` | `development`, `test` or `production`. The seed script refuses to run in `production`. |
+| `PORT` | `3000` | HTTP port for the API and the built UI. |
+| `APP_URL` | `http://localhost:3000` | Public origin of the app. Determines the OAuth callback URL, and over `https` turns on `Secure` and `__Host-` session cookies and HSTS. |
+| `DATABASE_URL` | `file:./prisma/dev.db` | SQLite file; must start with `file:`. Relative paths are resolved against `backend/`. |
+| `SESSION_ABSOLUTE_TTL` | `12h` | Maximum session lifetime (`30m`, `2h`, `1d` format). |
+| `SESSION_IDLE_TTL` | `2h` | Idle timeout. |
+| `FRONTEND_URL` | origin of `APP_URL` | Where the browser lands after the Jira OAuth callback; an origin only. Development mode sets it to `http://localhost:4200`. |
+| `JIRA_CLIENT_ID` | — | OAuth client ID. **Set all three Jira variables or none**; a partial set stops startup. |
+| `JIRA_CLIENT_SECRET` | — | OAuth client secret. Server-side only; never sent to the browser. |
+| `JIRA_TOKEN_ENCRYPTION_KEY` | — | 32 random bytes, base64-encoded: `openssl rand -base64 32`. Encrypts the stored Jira tokens. Changing it makes existing connections unreadable, and they must be reconnected. |
+| `SEED_DEMO_PASSWORD` | documented demo password | Password for all seeded demo users; at least 12 characters. |
+
+`backend/.env.development` is committed on purpose. It holds only the development `FRONTEND_URL` and no secrets.
+
+## Database
+
+- SQLite database at `backend/prisma/dev.db` by default, created by `npm run db:migrate` (part of `npm run setup`).
+- The schema is in `backend/prisma/schema.prisma`, and the migrations are in `backend/prisma/migrations/`. They are applied with `prisma migrate deploy`. There is no automatic migration at startup.
+- `npm run db:seed` is idempotent: it upserts by organization slug and user email.
 
 ### Demo users
 
-All demo users have the password `IdentityHub-demo-2026` (set `SEED_DEMO_PASSWORD`
-before seeding to change it).
+**Development and demo use only.** These accounts are created by the seed script (`backend/src/database/seed.ts`), which refuses to run when `NODE_ENV=production`. All share the default demo password `IdentityHub-demo-2026`. If `SEED_DEMO_PASSWORD` was set (in the shell or `backend/.env`) when seeding, that value is the password instead.
 
 | Organization | Users |
-| --- | --- |
+|---|---|
 | Acme Corp | `alice@acme.test`, `bob@acme.test` |
 | Globex Inc | `carol@globex.test`, `dave@globex.test` |
 
-Users of one organization never see another organization's data.
+Signing in as users of both organizations, for example in two browsers, shows that their data stays separate.
 
 ## Connecting Jira
 
-### 1. Create the Atlassian OAuth app (once)
+**Required by the code** (`backend/src/jira/jira-oauth.config.ts` and `atlassian-oauth.client.ts`):
 
-1. Go to https://developer.atlassian.com/console/myapps/ and create an
-   **OAuth 2.0 integration**.
-2. **Permissions** → **Jira API** → add the scopes `read:jira-work`,
-   `write:jira-work` and `read:jira-user`.
-3. **Authorization** → **OAuth 2.0 (3LO)** → set the callback URL to
-   `http://localhost:3000/api/jira/oauth/callback`. It must match exactly, so
-   keep `APP_URL=http://localhost:3000` (the default) when running locally.
-4. **Settings** shows the client ID and secret. Accounts other than the app's
-   owner can only authorize the app once **Distribution** sharing is enabled.
+- **Callback URL:** `<APP_URL origin>/api/jira/oauth/callback`. With the default `APP_URL`, that is `http://localhost:3000/api/jira/oauth/callback`, also in development mode.
+- **Scopes:** IdentityHub requests `read:jira-work`, `write:jira-work`, `read:jira-user` and `offline_access`. If the granted scopes lack any of them, the connection is refused ("missing scope"), and only Jira sites granted both `read:jira-work` and `write:jira-work` can be used.
+- **Credentials:** set all three `JIRA_*` variables, or none.
 
-### 2. Configure the backend
+**Atlassian console steps** (from Atlassian's developer console; not verifiable from this repository):
 
-Add the following to `backend/.env`. Set all three or none: a partial set stops
-the app at startup.
+1. **Create the Atlassian OAuth app (once).** In https://developer.atlassian.com/console/myapps/, create an **OAuth 2.0 integration**.
+   - **Permissions → Jira API:** add `read:jira-work`, `write:jira-work` and `read:jira-user`.
+   - **Authorization → OAuth 2.0 (3LO):** set the callback URL above. It must match exactly.
+   - **Distribution:** accounts other than the app owner can authorize the app only after sharing is enabled.
+2. **Configure the backend.** Create `backend/.env` from the template if you haven't (`cp backend/.env.example backend/.env`), add the client ID, the client secret and a generated encryption key, then restart the backend:
 
-```bash
-JIRA_CLIENT_ID=...
-JIRA_CLIENT_SECRET=...
-JIRA_TOKEN_ENCRYPTION_KEY=...   # openssl rand -base64 32
-```
+   ```bash
+   JIRA_CLIENT_ID=<your client id>
+   JIRA_CLIENT_SECRET=<your client secret>
+   JIRA_TOKEN_ENCRYPTION_KEY=<output of: openssl rand -base64 32>
+   ```
 
-The client secret and the Jira tokens stay on the server. The tokens are stored
-encrypted (AES-256-GCM) and never reach the browser. If you change the
-encryption key, existing connections can no longer be read and must be
-reconnected.
+3. **Connect.** Sign in, open **Jira connection settings** (`/settings/jira`) and choose **Connect Jira**. If the Atlassian account can access several Jira sites, choose one.
+4. **Choose the project.** Search by name or key, or type a key. The backend saves the project only if the connected account can create issues in it. Its issue type ("Task" if available) must have Summary, Description and Labels on its create screen. That is checked before each issue is created, and missing fields are named in the error.
 
-### 3. Connect
+Any user of the organization can connect, choose the site and project, or disconnect. Disconnecting deletes the stored tokens. To revoke access at Atlassian too, remove the app under the account's "Connected apps".
 
-Sign in, open **Jira connection settings** (`/settings/jira`), choose **Connect
-Jira** and accept the consent screen at Atlassian. If the Atlassian account can
-access several Jira sites, choose one afterwards. Any user of the organization
-can choose the site, reconnect or disconnect.
+## Using the API
 
-### 4. Choose the Jira project
-
-On the same page, pick the project that findings are reported to: search by
-name or key, or type a project key. The backend checks the key with Jira and
-saves the project only if the connected account can create issues in it. It
-also stores the issue type to use ("Task" if the project has it, otherwise the
-first type that isn't a sub-task). The project applies to the whole
-organization; choosing another site, reconnecting to a different site or
-disconnecting clears it.
-
-## Reporting a finding
-
-On the home page, enter a title (one line, at most 255 characters), a
-description (at most 10,000 characters) and optionally a severity, then choose
-**Create Jira issue**. The backend creates the issue in the organization's
-project and stores the finding only after Jira confirmed it. The issue gets:
-
-- the title as its summary;
-- the description in Atlassian Document Format: blank lines separate
-  paragraphs, other line breaks are kept, everything is plain text (Jira markup
-  is not interpreted); a "Severity: …" line first when a severity is given, and
-  "Reported via IdentityHub" last;
-- the labels `identityhub` and, with a severity, `severity-low`,
-  `-medium`, `-high` or `-critical` (Jira's Priority field is not used).
-
-The project's issue type must have Summary, Description and Labels on its
-create screen (they are on Jira's default screens). Before each issue is
-created, the backend checks this with Jira's create metadata. If one is
-missing, nothing is sent and the page names the fields to add to the create
-screen in Jira (or choose another project).
-
-What the page shows after submitting:
-
-- **Created:** a link to the issue. The form is cleared.
-- **Not created** (for example no project chosen, missing Jira permission, Jira
-  refused the issue, Jira busy): the reason. Nothing was created in Jira; the
-  input stays for another try.
-- **Outcome unknown** (Jira timed out, answered with a 5xx, or the connection
-  dropped): Jira may have created the issue. The page links to the project's
-  `identityhub` issues in Jira and keeps the input; sending it again requires
-  ticking "I checked Jira, and the issue was not created". This is a reminder
-  for the user, not a guarantee against duplicates.
-- **Created but not saved** (the database write failed after Jira created the
-  issue): the issue's key and link, and a note not to submit again. The issue
-  stays in Jira and the error is logged with its key.
-
-## Recent tickets
-
-Below the form, the home page lists the 10 most recently created findings of
-the organization in its **currently selected** Jira project, newest first:
-severity (or "—"), title (opens the Jira issue in a new tab) with the issue
-key, and creation time. The list comes from IdentityHub's own database; it
-makes no Jira call.
-
-- The creation time is when Jira confirmed the issue to IdentityHub.
-- Choosing another project shows that project's findings. Findings of earlier
-  projects are kept, just not listed. Without a selected project the list is
-  empty and links to the Jira settings.
-- **Refresh** reloads the list; it also reloads after a finding is created. If
-  loading fails, the last list stays visible, marked as possibly out of date.
-- The mock-up's **Status** column and paging are not built: the status lives
-  only in Jira, and showing it would need a Jira call on every load (or a
-  sync). A deleted or no-longer-visible issue still appears; its link opens
-  Jira's own "not found" page.
-
-## API keys
-
-Under **API keys** (`/settings/api-keys`), any signed-in user can create a key
-for the organization (with a name, such as "CI scanner") and revoke keys.
-
-- The whole key (`ihub_<id>_<secret>`) is shown **once**, right after it is
-  created. IdentityHub stores only its SHA-256 hash; lists show only
-  `ihub_<id>_…`.
-- A key acts as the user who created it, in that user's organization. It
-  works only for `POST /api/v1/findings`: every other endpoint, including key
-  management, still requires a signed-in browser session.
-- Revoking takes effect on the next request. Revoked keys stay listed.
-
-## External API
-
-```
-POST /api/v1/findings
-Authorization: Bearer <API key>
-Content-Type: application/json
-Idempotency-Key: <optional, 1-255 of A-Z a-z 0-9 . _ : ->
-```
+Create a key under **API keys** (`/settings/api-keys`) and copy it when it is shown: it is never shown again.
 
 ```bash
 curl -i -X POST http://localhost:3000/api/v1/findings \
@@ -173,186 +162,79 @@ curl -i -X POST http://localhost:3000/api/v1/findings \
   -d '{"title":"Stale Service Account: svc-deploy-prod","description":"No sign-in for 180 days.","severity":"high"}'
 ```
 
-The body is the same as in the UI: `title` (required, one line, at most 255
-characters), `description` (required, at most 10,000 characters) and
-`severity` (optional: `low`, `medium`, `high`, `critical`). Any other field,
-such as an organization, is refused. The request creates a real Jira issue in
-the organization's selected project, exactly like the form.
+- **Body:**
+  - `title`: required; one line, at most 255 characters.
+  - `description`: required; at most 10,000 characters.
+  - `severity`: optional; `low`, `medium`, `high` or `critical`.
 
-**201 Created**
+  Any other field, including an organization, is rejected with 400.
+- **201 Created:** `{ "finding": { "id", "title", "severity", "createdAt", "jiraIssue": { "key", "url", "project": { "key", "name" } } } }`.
+- **Errors:** JSON `{ "statusCode", "message", "errorCode" }`. Body validation errors are 400 with the problems listed in `message` and no `errorCode`.
+  - Only `jira_issue_outcome_unknown` (502, the issue *may* exist; includes a `checkUrl` to search Jira) and `finding_not_saved` (500, the issue exists but was not stored) can mean an issue was created.
+  - Every other error means nothing was created in Jira.
+- **Idempotency-Key** (optional, `[A-Za-z0-9._:-]{1,255}`, per API key, kept for 24 h):
+  - A retry with the same key and body replays the stored response with `Idempotent-Replayed: true`, and nothing is sent to Jira.
+  - The same key with a different body gives 422.
+  - A request still in progress gives 409.
+  - An error that created nothing frees the key for another attempt.
+  - This is not exactly-once: after an unknown outcome, check Jira and retry with a *new* key.
+- **Rate limit:** 30 requests per minute per key (429 with `Retry-After`).
+- **Revocation** takes effect on the next request. Keys work only on this endpoint, and key management requires a browser session.
 
-```json
-{
-  "finding": {
-    "id": "6f1c2a4e-…",
-    "title": "Stale Service Account: svc-deploy-prod",
-    "severity": "high",
-    "createdAt": "2026-12-03T10:15:00.000Z",
-    "jiraIssue": {
-      "key": "SEC-42",
-      "url": "https://your-site.atlassian.net/browse/SEC-42",
-      "project": { "key": "SEC", "name": "Security" }
-    }
-  }
-}
-```
+The full error table is in the [technical guide](docs/IDENTITYHUB_TECHNICAL_GUIDE.md#9-external-findings-api).
 
-**Errors** are JSON: `{ "statusCode", "message", "errorCode" }`.
-
-| Status | `errorCode` | Meaning |
-|---|---|---|
-| 400 | (validation) / `invalid_idempotency_key` | Invalid body or header. Nothing sent to Jira. |
-| 401 | | Missing, malformed, unknown or revoked key (`WWW-Authenticate: Bearer`). |
-| 403 | `jira_forbidden` | The connected Atlassian account may not create issues there. |
-| 409 | `jira_not_connected`, `jira_site_required`, `jira_project_required`, `jira_reconnect_required`, `jira_issue_type_unavailable`, `jira_project_fields_unavailable` (+ `fields`), `jira_project_requires_fields` (+ `fields`) | The organization's Jira setup needs attention. |
-| 409 | `idempotency_request_in_progress` | A request with this Idempotency-Key is still running; retry later. |
-| 422 | `idempotency_key_reused` | The Idempotency-Key was used with a different body. |
-| 429 | | More than 30 requests per minute with this key (`Retry-After`). |
-| 502 | `jira_request_failed` | Jira gave an unexpected answer while the issue type was checked, before the issue was sent. Nothing was created; retry later. |
-| 502 | `jira_issue_rejected` | Jira refused the issue. Nothing was created. |
-| 502 | `jira_issue_outcome_unknown` (+ `checkUrl`) | **Jira may have created the issue.** See below. |
-| 500 | `finding_not_saved` (+ `jiraIssue`) | The issue **was** created, but IdentityHub couldn't store the finding. Don't resend. |
-| 503 | `jira_not_configured` | The server has no Jira OAuth settings. Nothing was created; retrying won't help until Jira is configured (see "Connecting Jira"). |
-| 503 | `jira_unavailable` | Jira is busy or unreachable. Nothing was created; retry later. |
-
-Every error except `jira_issue_outcome_unknown` and `finding_not_saved` means
-no Jira issue was created.
-
-### Retries and Idempotency-Key
-
-- **Without `Idempotency-Key`, every request is a new attempt.** Retrying
-  after a lost response or a `jira_issue_outcome_unknown` can create a
-  duplicate Jira issue.
-- **With it**, for the same API key and Idempotency-Key within 24 hours:
-  - after a success, a `jira_issue_outcome_unknown` or a `finding_not_saved`,
-    a retry gets the **stored response again** (with `Idempotent-Replayed:
-    true`) and nothing is sent to Jira;
-  - after an error that created nothing (such as 503 or 409), the key is free
-    and a retry is a new attempt;
-  - while the first request is still running, a retry gets 409;
-  - a different body with the same key gets 422.
-- This is **not exactly-once**. After `jira_issue_outcome_unknown`, IdentityHub
-  doesn't know whether the issue exists and never sends it again under that
-  key. Check Jira (`checkUrl` lists the project's `identityhub` issues); if it
-  wasn't created, send the request with a **new** Idempotency-Key. A request
-  whose server stopped mid-way is reported the same way after 2 minutes.
-- Keys are scoped per API key: another key, or the same key after 24 hours,
-  starts fresh.
-
-## Tests and checks
+## Tests
 
 ```bash
-npm test        # backend unit + e2e, frontend unit
-npm run lint    # backend lint and type check
+npm test       # backend unit + backend e2e + frontend unit
+npm run lint   # backend oxlint + tsc type check
 ```
 
-The backend e2e tests use a throwaway SQLite database per file and a fake
-Atlassian client, so they never contact Atlassian.
+- **Backend unit tests** (`backend/src/**/*.spec.ts`) cover crypto, configuration validation, the Atlassian and Jira clients, issue mapping and the services.
+- **Backend end-to-end tests** (`backend/test/*.e2e-spec.ts`) start the real application against a fresh, migrated SQLite database per test file. Atlassian and Jira are replaced by in-process fakes, so **no test contacts Atlassian** and no credentials are needed. They cover authentication, tenant isolation, OAuth, token refresh, projects, findings, API keys, idempotency and rate limits.
+- **Frontend unit tests** (`frontend/src/**/*.spec.ts`) cover services, guards, the HTTP interceptor and components.
 
-## Design notes
+## Design decisions and scope
 
-- **Sessions:** HttpOnly `SameSite=Lax` cookie (`__Host-` prefixed and `Secure`
-  over HTTPS), stored in the database; 2 h idle and 12 h absolute lifetime.
-  State-changing requests from other sites are refused, and login is rate
-  limited per IP and per email + IP.
-- **OAuth:** each connect attempt is bound to the user, their organization and
-  their browser session. `state` is single use, stored only as a hash, and
-  valid for 10 minutes. The callback requires that same signed-in session.
-- **Tenancy:** every Jira query is scoped to the signed-in user's organization
-  on the server. The client never sends an organization, Jira URL or token.
-- **Token refresh:** Atlassian rotates refresh tokens and revokes the whole
-  grant if an old one is reused outside its 10-minute leeway. The backend
-  records each refresh attempt in the database before sending it:
-  - An answer that may hide a processed refresh (timeout, network error, 408,
-    5xx, or a 4xx without an OAuth error code) is retried at most once, by a
-    later request, between 30 s and 5 minutes after the first attempt.
-    Otherwise the connection is marked "reconnect needed".
-  - An explicit OAuth error (such as `invalid_client`) or a 429 means nothing
-    was rotated. It doesn't count against that one retry.
-- **Creating issues:** before sending, the backend reads the stored issue
-  type's create metadata from Jira (every page of it). It refuses with the
-  field names, rather than letting Jira reject the issue, when Summary,
-  Description or Labels is not on the create screen (or can't be set), and
-  when the issue type requires fields IdentityHub doesn't fill.
-  The create request is sent once. Only a 401, which Jira returns before doing
-  anything, leads to one refresh and one more attempt. A timeout, a dropped
-  connection, a 408 or 5xx, or a success answer without an issue id and key is
-  reported as "outcome unknown" and never retried, since the issue may exist.
-  Every other error means no issue was created. The issue link is built from
-  the stored site URL and the issue key, not taken from Jira's answer. No
-  database transaction is open during a Jira call.
-- **Jira API calls:** always to `api.atlassian.com/ex/jira/{cloudId}` with the
-  stored site; a project key is URL-encoded as a single path segment. A 401
-  from Jira marks the access token as expired (only if it is still the stored
-  one), refreshes it and repeats a read once. Jira's 403 becomes our 403
-  `jira_forbidden`; timeouts and 5xx become 503. No Jira response body is
-  passed to the client or the logs.
+**Architecture**
+
+- **One origin, server-side sessions.** The backend serves the built UI, so the browser uses an `HttpOnly` session cookie and no tokens are held in JavaScript. Sessions can be revoked immediately and the user's organization is reloaded on every request; the cost is a database read per request.
+- **The organization is the tenant boundary.** It always comes from the session or the API key. Queries are scoped by it, and composite foreign keys tie every user-owned row to its user's organization.
+- **One Jira connection and one project per organization.** Any member connects Jira and chooses the project; every finding, from the UI or the API, goes to that project. The project is chosen on the settings page rather than per finding.
+- **Recent tickets come from IdentityHub's own records.** They list only issues this app created, with no Jira call per page load.
+- **API keys act as their creator** and work only on `POST /api/v1/findings`. Keys are managed only from a browser session, so a leaked key cannot create or revoke keys.
+- **Jira first, then the database.** A finding is stored only after Jira confirms the issue. No database transaction is held open during Jira calls; concurrent updates rely on conditional single-statement writes instead.
+- **Unknown outcomes are surfaced, not retried.** A timeout, 5xx or malformed success from Jira when creating an issue may hide a created issue. The UI then requires the user to confirm they checked Jira before resubmitting. The API stores the outcome under the `Idempotency-Key`. The only automatic retry is after a 401, which Jira returns before doing anything.
+- **Token refresh is rotation-safe.** Each refresh is recorded in the database before it is sent. A refresh with an unknown outcome is retried at most once, 30 s to 5 min later. Otherwise the connection is marked "reconnect needed" rather than reusing a possibly rotated refresh token.
+- **Secrets stay server-side.** The browser never receives Jira tokens, the client secret or API key hashes. Logs contain no tokens, keys or finding text; the e2e tests check this.
+
+**Scope**
+
+- Out of scope by decision: the optional NHI blog digest bonus, roles within an organization, syncing ticket status from Jira, and dedicated mobile layouts.
+- SQLite and a single process keep setup to one command; moving to PostgreSQL and shared rate-limit storage is the path to running several instances.
 
 ## Known limitations
 
-- **Single server instance.** Login rate limits and the "one refresh at a time"
-  lock are kept in memory. Several instances would need shared storage for the
-  rate limits. The database already stops two instances from sending the same
-  refresh.
-- **One Atlassian account per organization.** An Atlassian account connected to
-  one organization is refused for another. Atlassian keeps one grant per app
-  and account, so authorizing such an account from a second organization still
-  issues new tokens on that shared grant. Atlassian doesn't document the effect
-  on the first organization's tokens; it may have to reconnect.
-- **Interrupted refreshes.** If a refresh's answer is lost and the one retry
-  also fails, or more than 5 minutes pass first, the organization has to
-  reconnect. This is deliberate: reusing a possibly rotated refresh token could
-  revoke the grant.
-- **Wrong client credentials.** With an invalid `JIRA_CLIENT_ID` or
-  `JIRA_CLIENT_SECRET`, each request that needs a token refresh calls Atlassian
-  again and fails with 503. There is no backoff. The connection itself is kept
-  and works again once the credentials are fixed.
-- **Disconnect doesn't revoke access at Atlassian.** Atlassian documents no
-  revocation endpoint. Disconnecting deletes the stored tokens; remove the app
-  under "Connected apps" in the Atlassian account to revoke it there too.
-- **Account ID across several sites.** The connecting user's Atlassian account
-  ID is read from Jira's `/myself` on the first site. Atlassian account IDs are
-  global, but this was verified with a single-site account only.
-- **No roles.** Every user of an organization can connect, choose the site and
-  project, disconnect, and manage API keys.
-- **Project list.** The picker shows at most 50 matching projects; searching
-  narrows the list, and a key can always be typed. The list shows what the
-  connecting Atlassian account can create issues in, not what each IdentityHub
-  user can see in Jira.
-- **A project deleted or restricted in Jira later** is noticed when the next
-  finding is reported (it is refused with "choose the project again").
-- **Duplicates after an unknown outcome.** IdentityHub can't tell whether Jira
-  created an issue whose answer was lost. The user is asked to check Jira
-  before resubmitting, but nothing stops a second issue if they don't. Two
-  browser tabs submitting the same finding also create two issues.
-- **Created but not saved.** If the database write fails after Jira created the
-  issue, the issue exists in Jira without a finding in IdentityHub. It is not
-  deleted, and it is recorded only in the error log and on the user's screen.
-- **Recent tickets** show IdentityHub's record, not Jira's current state: no
-  status, and an issue deleted or moved in Jira is still listed. Links were
-  built from the site URL at creation; if the Atlassian site is renamed, older
-  links point to the old address.
-- **API keys** don't expire and have no scopes: a key can create findings for
-  its organization until it is revoked. There is no "last used" time. Any user
-  of the organization can create and revoke any of its keys.
-- **API keys act as their creator.** A key keeps working while it isn't
-  revoked, also when the user who created it no longer signs in. There is no
-  workflow for removing users; revoke a departing user's keys by hand.
-- **API rate limit and idempotency** are per server process for the rate limit
-  (in memory) and per API key for idempotency. The limit of 30 requests per
-  minute applies to each key; there is no cap for the organization as a
-  whole, so several keys can send more together. Idempotency covers the external
-  API only; the UI relies on the "I checked Jira" confirmation.
-- **Required custom fields** are not supported: a project whose issue type
-  requires fields other than summary, description and labels (without a
-  default) can't be used.
-- **`npm audit` in `backend/`** reports moderate advisories in `glob` and
-  `minimatch`, used only by development tools such as Jest, and 3 high ones
-  that are a single issue: GHSA-7589-6fvf-x4pw, a regular-expression denial
-  of service in `effect`, which the Prisma CLI (`prisma`, through
-  `@prisma/config`) uses to read its configuration. The running server doesn't load either package: it uses
-  `@prisma/client` with the libsql adapter. The CLI only reads this
-  repository's own `prisma.config.ts`, never untrusted input. The suggested
-  fix (`npm audit fix --force`) installs Prisma 6.12, which doesn't support
-  this Prisma 7 setup, so it isn't applied; the advisory goes away with a
-  Prisma release that updates `effect`.
+- **Single instance.** Login and API rate limits and the in-process refresh de-duplication are kept in memory. SQLite is a single-file database.
+- **No roles.** Every user of an organization can manage the Jira connection and all API keys.
+- **API keys** have no expiry, scopes or "last used" time. They act as their creator and keep working until revoked, also after that user stops signing in.
+- **Duplicates are possible** after an unknown Jira outcome if the user resubmits without checking, and from two browser tabs, since the UI has no idempotency key.
+- **Created but not saved.** If the database write fails after Jira created the issue, the issue remains in Jira without a local record. The response and the error log name its key.
+- **Recent tickets** show IdentityHub's record, not Jira's current state: there is no status column and no sync.
+- **Unsupported Jira projects.** Projects whose issue type requires additional custom fields cannot be used.
+- **Disconnect** does not revoke the grant at Atlassian.
+- **No browser end-to-end tests.** The UI is covered by component unit tests and the backend by HTTP-level e2e tests; nothing drives a real browser or a real Atlassian site.
+- **Login rate limit** counts every attempt, successful ones included: 5 per 15 minutes per email and IP, and 10 per minute per IP. Repeated test sign-ins can hit it (429). The counters are held only in the backend process's memory, so restarting the backend resets them.
+- **`npm audit`** in `backend/` reports advisories in development-only tooling (Jest dependencies) and in the Prisma CLI's configuration loader (`effect`). The running server does not load either. The suggested `npm audit fix --force` would downgrade Prisma to an incompatible major version, so it is not applied.
+
+## Repository layout
+
+```
+backend/    NestJS API: src/ (modules), prisma/ (schema, migrations), test/ (e2e and fakes)
+frontend/   Angular UI: src/app/core (services, guards), features (pages), layout, shared
+docs/       IDENTITYHUB_TECHNICAL_GUIDE.md
+```
+
+## Further reading
+
+[`docs/IDENTITYHUB_TECHNICAL_GUIDE.md`](docs/IDENTITYHUB_TECHNICAL_GUIDE.md) is the detailed technical guide, written in Hebrew with English identifiers. It covers the authentication and session lifecycle, tenant isolation mechanisms, the OAuth and token-refresh design, the database schema and its constraints, the transaction and partial-failure analysis, security per mechanism, the testing strategy and recommended improvements.

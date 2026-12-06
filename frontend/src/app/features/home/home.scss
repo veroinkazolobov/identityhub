@@ -1,184 +1,150 @@
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 0.75rem 1.5rem;
-  background: #fff;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+// Findings: the form and the recent tickets side by side from 60rem (960px),
+// stacked below that.
+.findings-layout {
+  display: grid;
+  gap: var(--space-4);
+  align-items: start;
 }
 
-.brand {
-  font-weight: 700;
+.findings-layout > .panel {
+  min-width: 0;
+  margin: 0;
 }
 
-.who {
-  margin-left: auto;
+@media (min-width: 60rem) {
+  .findings-layout {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: var(--space-6);
+  }
+
+  // Both sections stay in view: the ticket list scrolls inside its panel
+  // (the viewport minus the app header, page padding and page title).
+  .recent-panel {
+    display: flex;
+    flex-direction: column;
+    max-height: max(20rem, calc(100dvh - 12rem));
+  }
+
+  .recent-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
 }
 
-.content {
-  max-width: 42rem;
-  margin: 0 auto;
-  padding: 1.5rem;
+// ---- Report a finding ----------------------------------------------------
+.target {
+  color: var(--color-text-muted);
 }
 
-.card {
-  margin-bottom: 1rem;
-  padding: 1rem 1.25rem;
-  background: #fff;
-  border-radius: 6px;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+.target strong {
+  color: var(--color-text);
 }
 
-h1 {
-  margin-top: 0;
-  font-size: 1.4rem;
+.required-note {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
 }
 
-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
+.field + .field {
+  margin-top: var(--space-3);
 }
 
-label {
-  margin-top: 0.5rem;
-  font-weight: 600;
-}
-
-input:not([type='checkbox']),
-textarea,
-select {
-  padding: 0.45rem 0.6rem;
-  font: inherit;
-}
-
-textarea {
-  resize: vertical;
+.field :is(input, select, textarea) {
+  width: 100%;
 }
 
 .confirm {
   display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  font-weight: 400;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-top: var(--space-4);
 }
 
-form button {
-  align-self: flex-start;
-  margin-top: 0.75rem;
+.confirm input {
+  margin-top: 0.1875rem;
+  flex: none;
 }
 
-.notice {
-  padding: 0.75rem 1rem;
-  border-radius: 4px;
-}
-
-.notice p {
-  margin: 0.25rem 0;
-}
-
-.notice.success {
-  background: #e3f4e8;
-}
-
-.notice.info {
-  background: #e7ecfb;
-}
-
-.notice.error {
-  background: #fbe4e4;
-}
-
-.notice.warning {
-  background: #fff4dc;
-  border-left: 4px solid #c47f00;
-}
-
-.hint {
-  color: #555;
-  font-size: 0.9rem;
-}
-
-.section-head {
+.submit-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-5);
 }
 
-h2 {
+.submit-row .hint {
+  flex: 1 1 12rem;
   margin: 0;
-  font-size: 1.15rem;
 }
 
-button.secondary {
-  color: #2f4ec4;
-  background: #fff;
-  border: 1px solid #2f4ec4;
+.outcome {
+  margin-top: var(--space-4);
 }
 
+.outcome .notice {
+  margin: 0;
+}
+
+// ---- Recent tickets --------------------------------------------------------
 button.link {
-  padding: 0;
-  margin-left: 0.5rem;
-  color: #2f4ec4;
-  background: none;
-  text-decoration: underline;
+  margin-left: var(--space-2);
 }
 
-.recent {
-  width: 100%;
-  margin-top: 0.75rem;
-  border-collapse: collapse;
+.recent th:first-child,
+.recent td:first-child {
+  padding-left: 0;
 }
 
-.recent th,
-.recent td {
-  padding: 0.45rem 0.5rem;
-  text-align: left;
-  vertical-align: top;
-  border-bottom: 1px solid #eee;
-}
-
-.recent td .hint {
-  margin-left: 0.35rem;
+.recent th:last-child,
+.recent td:last-child {
+  padding-right: 0;
 }
 
 .recent.stale {
   opacity: 0.6;
 }
 
-.severity {
-  display: inline-block;
-  padding: 0.1rem 0.45rem;
-  font-size: 0.8rem;
-  font-weight: 600;
-  border-radius: 999px;
-  background: #eee;
+.issue a {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.issue-key {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.created {
+  color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 .severity-low {
-  background: #e7ecfb;
+  color: var(--color-info);
+  background: var(--color-info-bg);
+  border-color: var(--color-info-border);
 }
 
 .severity-medium {
-  background: #fff4dc;
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning-border);
 }
 
 .severity-high {
-  background: #fde3cf;
+  color: var(--color-orange);
+  background: var(--color-orange-bg);
+  border-color: var(--color-orange-border);
 }
 
 .severity-critical {
-  color: #fff;
-  background: #b00020;
+  color: var(--color-danger);
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
 }
 
 .skeleton {
-  margin-top: 0.75rem;
-}
-
-.skeleton-row {
-  height: 1.6rem;
-  margin: 0.4rem 0;
-  border-radius: 4px;
-  background: linear-gradient(90deg, #eee, #f6f6f6, #eee);
+  margin-top: var(--space-3);
 }

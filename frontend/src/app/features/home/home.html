@@ -1,201 +1,253 @@
-<header class="topbar">
-  <span class="brand">IdentityHub</span>
-  @if (session(); as s) {
-    <span class="who">
-      Signed in as <strong>{{ s.user.displayName }}</strong> · {{ s.organization.name }}
-    </span>
-  }
-  <a routerLink="/settings/jira">Jira settings</a>
-  <a routerLink="/settings/api-keys">API keys</a>
-  <button type="button" (click)="logout()" [disabled]="loggingOut()">Log out</button>
-</header>
+<main class="page">
+  <div class="page-header">
+    <h1>Findings</h1>
+    <p class="page-description">
+      Report a non-human identity finding as a Jira issue, and follow the latest ones.
+    </p>
+  </div>
 
-<main class="content">
-  <section class="card" aria-labelledby="new-finding-heading">
-    <h1 id="new-finding-heading">Report a finding</h1>
-    @if (target(); as t) {
-      <p class="hint">
-        A Jira issue is created in <strong>{{ t.project.name }}</strong> ({{ t.project.key }}) on
-        {{ t.site.name }}.
-      </p>
-    } @else if (notReady()) {
-      <p class="notice info">
-        Connect Jira and choose a project in
-        <a routerLink="/settings/jira">Jira connection settings</a> before reporting findings.
-      </p>
-    }
-
-    <form (ngSubmit)="submit()">
-      <label for="finding-title">Title <span aria-hidden="true">*</span></label>
-      <input
-        id="finding-title"
-        name="title"
-        required
-        maxlength="255"
-        autocomplete="off"
-        [(ngModel)]="title"
-      />
-
-      <label for="finding-description">Description <span aria-hidden="true">*</span></label>
-      <textarea
-        id="finding-description"
-        name="description"
-        rows="6"
-        required
-        maxlength="10000"
-        [(ngModel)]="description"
-      ></textarea>
-
-      <label for="finding-severity">Severity</label>
-      <select id="finding-severity" name="severity" [(ngModel)]="severity">
-        <option value="">Not set</option>
-        @for (s of severities; track s.value) {
-          <option [value]="s.value">{{ s.label }}</option>
-        }
-      </select>
-
-      @if (needsConfirmation()) {
-        <label class="confirm">
-          <input type="checkbox" name="confirmedNotCreated" [(ngModel)]="confirmedNotCreated" />
-          I checked Jira, and the issue was not created.
-        </label>
-      }
-
-      <button type="submit" [disabled]="!canSubmit()">
-        {{ submitting() ? 'Creating Jira issue…' : 'Create Jira issue' }}
-      </button>
-    </form>
-  </section>
-
-  @if (outcome(); as o) {
-    @switch (o.kind) {
-      @case ('created') {
-        <p class="notice success" role="status">
-          Jira issue
-          @if (o.url) {
-            <a [href]="o.url" target="_blank" rel="noopener noreferrer">{{
-              o.finding.jiraIssue.key
-            }}</a>
-          } @else {
-            {{ o.finding.jiraIssue.key }}
-          }
-          created in {{ o.finding.jiraIssue.project.name }}.
+  <div class="findings-layout">
+    <section class="panel report" aria-labelledby="new-finding-heading">
+      <h2 id="new-finding-heading">Report a finding</h2>
+      @if (target(); as t) {
+        <p class="target">
+          A Jira issue is created in <strong>{{ t.project.name }}</strong> ({{ t.project.key }}) on
+          {{ t.site.name }}. <a routerLink="/settings/jira">Change</a>
+        </p>
+      } @else if (notReady()) {
+        <p class="notice info">
+          Connect Jira and choose a project in
+          <a routerLink="/settings/jira">Jira connection settings</a> before reporting findings.
         </p>
       }
-      @case ('failed') {
-        <div class="notice error" role="alert">
-          <p>{{ o.text }} No Jira issue was created.</p>
-          @if (o.settingsLink) {
-            <p><a routerLink="/settings/jira">Open Jira connection settings</a></p>
+
+      <form [formGroup]="form" (ngSubmit)="submit()">
+        <p class="hint required-note"><span aria-hidden="true">*</span> Required</p>
+
+        <div class="field">
+          <label for="finding-title">Title <span aria-hidden="true">*</span></label>
+          <input
+            #titleInput
+            id="finding-title"
+            formControlName="title"
+            required
+            maxlength="255"
+            autocomplete="off"
+            (keydown.enter)="onTitleEnter($event)"
+            [attr.aria-invalid]="fieldError('title') ? 'true' : null"
+            [attr.aria-describedby]="fieldError('title') ? 'finding-title-error' : null"
+          />
+          @if (fieldError('title'); as message) {
+            <p class="field-error" id="finding-title-error">{{ message }}</p>
+          }
+        </div>
+
+        <div class="field">
+          <label for="finding-description">Description <span aria-hidden="true">*</span></label>
+          <textarea
+            #descriptionInput
+            id="finding-description"
+            formControlName="description"
+            rows="4"
+            required
+            maxlength="10000"
+            [attr.aria-invalid]="fieldError('description') ? 'true' : null"
+            [attr.aria-describedby]="fieldError('description') ? 'finding-description-error' : null"
+          ></textarea>
+          @if (fieldError('description'); as message) {
+            <p class="field-error" id="finding-description-error">{{ message }}</p>
+          }
+        </div>
+
+        <div class="field">
+          <label for="finding-severity">Severity</label>
+          <select id="finding-severity" formControlName="severity">
+            <option value="">Not set</option>
+            @for (s of severities; track s.value) {
+              <option [value]="s.value">{{ s.label }}</option>
+            }
+          </select>
+        </div>
+
+        @if (needsConfirmation()) {
+          <label class="confirm">
+            <input
+              #confirmInput
+              type="checkbox"
+              name="confirmedNotCreated"
+              [formControl]="confirmedNotCreated"
+            />
+            I checked Jira, and the issue was not created.
+          </label>
+        }
+
+        <div class="submit-row">
+          <!-- Pressing the mouse here doesn't take focus from a field first: its
+               blur could show an error and move the button away from the click. -->
+          <button
+            type="submit"
+            [disabled]="!canSubmit()"
+            (mousedown)="$event.preventDefault()"
+            [attr.aria-describedby]="submitHint() ? 'submit-hint' : null"
+          >
+            {{ submitting() ? 'Creating Jira issue…' : 'Create Jira issue' }}
+          </button>
+          @if (submitHint(); as hint) {
+            <p class="hint" id="submit-hint">{{ hint }}</p>
+          }
+        </div>
+      </form>
+
+      @if (outcome(); as o) {
+        <div class="outcome">
+          @switch (o.kind) {
+            @case ('created') {
+              <p class="notice success" role="status">
+                Jira issue
+                @if (o.url) {
+                  <a [href]="o.url" target="_blank" rel="noopener noreferrer">{{
+                    o.finding.jiraIssue.key
+                  }}</a>
+                } @else {
+                  {{ o.finding.jiraIssue.key }}
+                }
+                created in {{ o.finding.jiraIssue.project.name }}.
+              </p>
+            }
+            @case ('failed') {
+              <div class="notice error" role="alert">
+                <p>{{ o.text }} No Jira issue was created.</p>
+                @if (o.settingsLink) {
+                  <p><a routerLink="/settings/jira">Open Jira connection settings</a></p>
+                }
+              </div>
+            }
+            @case ('unknown') {
+              <div class="notice warning" role="alert">
+                <p>
+                  <strong>Jira did not confirm whether the issue was created.</strong> It may exist.
+                  Check Jira before trying again, so the issue isn't created twice.
+                </p>
+                @if (o.checkUrl) {
+                  <p>
+                    <a [href]="o.checkUrl" target="_blank" rel="noopener noreferrer"
+                      >Open this project's IdentityHub issues in Jira</a
+                    >
+                  </p>
+                }
+              </div>
+            }
+            @case ('not-saved') {
+              <div class="notice error" role="alert">
+                <p>
+                  Jira issue
+                  @if (o.jiraIssue.url) {
+                    <a [href]="o.jiraIssue.url" target="_blank" rel="noopener noreferrer">{{
+                      o.jiraIssue.key
+                    }}</a>
+                  } @else {
+                    {{ o.jiraIssue.key }}
+                  }
+                  was created, but IdentityHub could not save the finding.
+                </p>
+                <p>Don't submit it again: the issue is in Jira.</p>
+              </div>
+            }
           }
         </div>
       }
-      @case ('unknown') {
-        <div class="notice warning" role="alert">
-          <p>
-            <strong>Jira did not confirm whether the issue was created.</strong> It may exist. Check
-            Jira before trying again, so the issue isn't created twice.
-          </p>
-          @if (o.checkUrl) {
-            <p>
-              <a [href]="o.checkUrl" target="_blank" rel="noopener noreferrer"
-                >Open this project's IdentityHub issues in Jira</a
-              >
+    </section>
+
+    <section class="panel recent-panel" aria-labelledby="recent-heading">
+      <div class="panel-header">
+        <h2 id="recent-heading">Recent tickets</h2>
+        <button
+          type="button"
+          class="secondary btn-sm"
+          (click)="loadRecent()"
+          [disabled]="recentLoading()"
+        >
+          Refresh
+        </button>
+      </div>
+
+      @if (recentFailed()) {
+        <p class="notice error" role="alert">
+          @if (recent() === null) {
+            The recent tickets could not be loaded.
+          } @else {
+            The list could not be refreshed. It may be out of date.
+          }
+          <button type="button" class="link" (click)="loadRecent()" [disabled]="recentLoading()">
+            Try again
+          </button>
+        </p>
+      }
+
+      @if (recent(); as list) {
+        @if (list.length === 0) {
+          @if (hasProject()) {
+            <p class="hint">No tickets yet. Report a finding to create one.</p>
+          } @else {
+            <p class="hint">
+              No Jira project selected. Choose one in
+              <a routerLink="/settings/jira">Jira connection settings</a> to see its tickets.
             </p>
           }
+        } @else {
+          <!-- Scrolls on its own on wide screens: keyboard users can focus it. -->
+          <div
+            class="scroll-area recent-scroll"
+            tabindex="0"
+            role="region"
+            aria-label="Ticket list"
+          >
+            <table class="table recent" [class.stale]="recentFailed()">
+              <thead>
+                <tr>
+                  <th scope="col">Issue</th>
+                  <th scope="col">Severity</th>
+                  <th scope="col">Created</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (f of list; track f.id) {
+                  <tr>
+                    <td class="issue">
+                      @if (safeUrl(f.jiraIssue.url); as url) {
+                        <a [href]="url" target="_blank" rel="noopener noreferrer">{{ f.title }}</a>
+                      } @else {
+                        {{ f.title }}
+                      }
+                      <span class="issue-key">{{ f.jiraIssue.key }}</span>
+                    </td>
+                    <td class="severity-cell">
+                      @if (f.severity; as s) {
+                        <span [class]="'badge severity-' + s">{{ severityLabel(s) }}</span>
+                      } @else {
+                        <span class="hint" aria-label="No severity">—</span>
+                      }
+                    </td>
+                    <td class="created">
+                      <time
+                        [attr.datetime]="f.createdAt"
+                        [title]="f.createdAt | shortDate: 'full'"
+                        >{{ f.createdAt | shortDate }}</time
+                      >
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      } @else if (!recentFailed()) {
+        <div class="skeleton" aria-busy="true" aria-label="Loading recent tickets">
+          @for (row of [1, 2, 3]; track row) {
+            <div class="skeleton-row"></div>
+          }
         </div>
       }
-      @case ('not-saved') {
-        <div class="notice error" role="alert">
-          <p>
-            Jira issue
-            @if (o.jiraIssue.url) {
-              <a [href]="o.jiraIssue.url" target="_blank" rel="noopener noreferrer">{{
-                o.jiraIssue.key
-              }}</a>
-            } @else {
-              {{ o.jiraIssue.key }}
-            }
-            was created, but IdentityHub could not save the finding.
-          </p>
-          <p>Don't submit it again: the issue is in Jira.</p>
-        </div>
-      }
-    }
-  }
-
-  <section class="card" aria-labelledby="recent-heading">
-    <div class="section-head">
-      <h2 id="recent-heading">Recent tickets</h2>
-      <button type="button" class="secondary" (click)="loadRecent()" [disabled]="recentLoading()">
-        Refresh
-      </button>
-    </div>
-
-    @if (recentFailed()) {
-      <p class="notice error" role="alert">
-        @if (recent() === null) {
-          The recent tickets could not be loaded.
-        } @else {
-          The list could not be refreshed. It may be out of date.
-        }
-        <button type="button" class="link" (click)="loadRecent()" [disabled]="recentLoading()">
-          Try again
-        </button>
-      </p>
-    }
-
-    @if (recent(); as list) {
-      @if (list.length === 0) {
-        @if (hasProject()) {
-          <p class="hint">No tickets yet. Report a finding above to create one.</p>
-        } @else {
-          <p class="hint">
-            No Jira project selected. Choose one in
-            <a routerLink="/settings/jira">Jira connection settings</a> to see its tickets.
-          </p>
-        }
-      } @else {
-        <table class="recent" [class.stale]="recentFailed()">
-          <thead>
-            <tr>
-              <th scope="col">Severity</th>
-              <th scope="col">Title</th>
-              <th scope="col">Created</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (f of list; track f.id) {
-              <tr>
-                <td>
-                  @if (f.severity; as s) {
-                    <span [class]="'severity severity-' + s">{{ severityLabel(s) }}</span>
-                  } @else {
-                    <span class="hint" aria-label="No severity">—</span>
-                  }
-                </td>
-                <td>
-                  @if (safeUrl(f.jiraIssue.url); as url) {
-                    <a [href]="url" target="_blank" rel="noopener noreferrer">{{ f.title }}</a>
-                  } @else {
-                    {{ f.title }}
-                  }
-                  <span class="hint">{{ f.jiraIssue.key }}</span>
-                </td>
-                <td>
-                  <time [attr.datetime]="f.createdAt">{{ f.createdAt | date: 'medium' }}</time>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      }
-    } @else if (!recentFailed()) {
-      <div class="skeleton" aria-busy="true" aria-label="Loading recent tickets">
-        @for (row of [1, 2, 3]; track row) {
-          <div class="skeleton-row"></div>
-        }
-      </div>
-    }
-  </section>
+    </section>
+  </div>
 </main>

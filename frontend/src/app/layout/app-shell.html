@@ -1,0 +1,50 @@
+<header class="app-header">
+  <div class="bar">
+    <a class="wordmark" routerLink="/">IdentityHub</a>
+
+    <nav class="primary-nav" aria-label="Main">
+      <a routerLink="/" [class.active]="section() === 'findings'" [attr.aria-current]="current('/')"
+        >Findings</a
+      >
+      <a
+        routerLink="/settings/jira"
+        [class.active]="section() === 'settings'"
+        [attr.aria-current]="current('/settings/jira', 'settings')"
+        >Settings</a
+      >
+    </nav>
+
+    <div class="account">
+      @if (session(); as s) {
+        <p class="who">
+          <span class="visually-hidden">Signed in as </span>
+          <span class="user">{{ s.user.displayName }}</span>
+          <span class="visually-hidden">, </span>
+          <span class="org">{{ s.organization.name }}</span>
+        </p>
+      }
+      <button type="button" class="ghost logout" (click)="logout()" [disabled]="loggingOut()">
+        Log out
+      </button>
+    </div>
+  </div>
+
+  @if (section() === 'settings') {
+    <nav class="sub-nav" aria-label="Settings">
+      <a
+        routerLink="/settings/jira"
+        [class.active]="current('/settings/jira') === 'page'"
+        [attr.aria-current]="current('/settings/jira')"
+        >Jira</a
+      >
+      <a
+        routerLink="/settings/api-keys"
+        [class.active]="current('/settings/api-keys') === 'page'"
+        [attr.aria-current]="current('/settings/api-keys')"
+        >API keys</a
+      >
+    </nav>
+  }
+</header>
+
+<router-outlet />

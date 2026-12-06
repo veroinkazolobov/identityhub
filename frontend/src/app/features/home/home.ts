@@ -1,12 +1,12 @@
-import { DatePipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
-import { AuthService } from '../../core/auth/auth.service';
+import { Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { FormControl, NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import type { Finding, RecentFinding, Severity } from '../../core/findings/findings.models';
 import { FindingsService } from '../../core/findings/findings.service';
 import type { JiraConnection } from '../../core/jira/jira.models';
 import { JiraService } from '../../core/jira/jira.service';
+import { ShortDatePipe } from '../../shared/short-date.pipe';
+import { plainText, requiredText, singleLine } from './finding-fields';
 import { classifyFailure, type FailedSubmission, httpsUrl } from './finding-outcome';
 
 type Outcome = { kind: 'created'; finding: Finding; url: string | null } | FailedSubmission;
@@ -27,18 +27,13 @@ function checkUrlFor(connection: JiraConnection | null): string | null {
 /** Start page: report a finding as a Jira issue. */
 @Component({
   selector: 'app-home',
-  imports: [DatePipe, FormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, ShortDatePipe],
   templateUrl: './home.html',
   styleUrl: './home.scss',
 })
 export class Home {
-  private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   private readonly jira = inject(JiraService);
   private readonly findings = inject(FindingsService);
-
-  protected readonly session = this.auth.session;
-  protected readonly loggingOut = signal(false);
 
   protected readonly severities: { value: Severity; label: string }[] = [
     { value: 'low', label: 'Low' },
@@ -73,14 +68,21 @@ export class Home {
     this.severities.find((x) => x.value === s)?.label ?? s;
   protected readonly safeUrl = httpsUrl;
 
-  protected title = '';
-  protected description = '';
-  protected severity: Severity | '' = '';
+  protected readonly form = inject(NonNullableFormBuilder).group({
+    title: ['', [requiredText, singleLine]],
+    description: ['', [requiredText, plainText]],
+    severity: ['' as Severity | ''],
+  });
   protected readonly submitting = signal(false);
   protected readonly outcome = signal<Outcome | null>(null);
   /** After an unknown outcome, sending again needs the user's confirmation. */
   protected readonly needsConfirmation = signal(false);
-  protected confirmedNotCreated = false;
+  protected readonly confirmedNotCreated = new FormControl(false, { nonNullable: true });
+
+  private readonly titleInput = viewChild.required<ElementRef<HTMLInputElement>>('titleInput');
+  private readonly descriptionInput =
+    viewChild.required<ElementRef<HTMLTextAreaElement>>('descriptionInput');
+  private readonly confirmInput = viewChild<ElementRef<HTMLInputElement>>('confirmInput');
 
   constructor() {
     void this.loadConnection();
@@ -105,21 +107,79 @@ export class Home {
     return (
       !this.submitting() &&
       !this.notReady() &&
-      this.title.trim() !== '' &&
-      this.description.trim() !== '' &&
-      (!this.needsConfirmation() || this.confirmedNotCreated)
+      this.form.valid &&
+      (!this.needsConfirmation() || this.confirmedNotCreated.value)
     );
   }
 
+  /**
+   * A field's error, once the user has left the field (or tried to submit).
+   * Control characters are reported while typing, since nothing else shows them.
+   */
+  protected fieldError(name: 'title' | 'description'): string | null {
+    const control = this.form.controls[name];
+    const errors = control.errors;
+    if (!errors) return null;
+    if (errors['required']) {
+      if (!control.touched) return null;
+      return name === 'title' ? 'Enter a title.' : 'Enter a description.';
+    }
+    if (!control.touched && !control.dirty) return null;
+    return name === 'title'
+      ? 'The title must be a single line without control characters.'
+      : 'The description must not contain control characters.';
+  }
+
+  /**
+   * Why the submit button is disabled, shown next to it from the start, so the
+   * form explains itself before the user has touched it. Null when enabled.
+   */
+  protected submitHint(): string | null {
+    if (this.submitting()) return null;
+    if (this.notReady()) return 'Connect Jira and choose a project first.';
+    const { title, description } = this.form.controls;
+    const missing = [
+      title.hasError('required') ? 'a title' : null,
+      description.hasError('required') ? 'a description' : null,
+    ].filter((m) => m !== null);
+    if (missing.length) return `Add ${missing.join(' and ')} to create the Jira issue.`;
+    if (this.form.invalid) return 'Fix the highlighted field to create the Jira issue.';
+    if (this.needsConfirmation() && !this.confirmedNotCreated.value) {
+      return 'Confirm that you checked Jira before trying again.';
+    }
+    return null;
+  }
+
+  /**
+   * Enter in the title field. With the button disabled the browser would
+   * ignore it; here it counts as an attempt, so the user learns what is missing.
+   */
+  protected onTitleEnter(event: Event): void {
+    event.preventDefault();
+    void this.submit();
+  }
+
   protected async submit(): Promise<void> {
+    if (this.submitting()) return;
+    if (this.form.invalid) {
+      this.form.markAllAsTouched();
+      const first = this.form.controls.title.invalid ? this.titleInput() : this.descriptionInput();
+      first.nativeElement.focus();
+      return;
+    }
+    if (this.needsConfirmation() && !this.confirmedNotCreated.value) {
+      this.confirmInput()?.nativeElement.focus();
+      return;
+    }
     if (!this.canSubmit()) return;
     this.submitting.set(true);
     this.outcome.set(null);
+    const { title, description, severity } = this.form.getRawValue();
     try {
       const finding = await this.findings.create({
-        title: this.title,
-        description: this.description,
-        ...(this.severity ? { severity: this.severity } : {}),
+        title,
+        description,
+        ...(severity ? { severity } : {}),
       });
       this.outcome.set({ kind: 'created', finding, url: httpsUrl(finding.jiraIssue.url) });
       this.clearForm();
@@ -133,7 +193,7 @@ export class Home {
         });
         // Keep the input; require a fresh confirmation for the next attempt.
         this.needsConfirmation.set(true);
-        this.confirmedNotCreated = false;
+        this.confirmedNotCreated.setValue(false);
       } else if (failure.kind === 'not-saved') {
         this.outcome.set(failure);
         this.clearForm();
@@ -147,18 +207,6 @@ export class Home {
     }
   }
 
-  protected async logout(): Promise<void> {
-    this.loggingOut.set(true);
-    try {
-      await this.auth.logout();
-    } catch {
-      // Local state is cleared either way; the login page is the right place.
-    } finally {
-      this.loggingOut.set(false);
-      await this.router.navigateByUrl('/login');
-    }
-  }
-
   private async loadConnection(): Promise<void> {
     try {
       this.connection.set(await this.jira.getConnection());
@@ -169,10 +217,9 @@ export class Home {
   }
 
   private clearForm(): void {
-    this.title = '';
-    this.description = '';
-    this.severity = '';
+    // reset() also makes the fields untouched: no "Enter a title." afterwards.
+    this.form.reset();
     this.needsConfirmation.set(false);
-    this.confirmedNotCreated = false;
+    this.confirmedNotCreated.setValue(false);
   }
 }

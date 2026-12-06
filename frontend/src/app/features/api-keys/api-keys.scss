@@ -1,117 +1,146 @@
-.settings {
-  max-width: 52rem;
-  margin: 0 auto;
-  padding: 1.5rem;
-}
-
-.card {
-  margin-bottom: 1rem;
-  padding: 1rem 1.25rem;
-  background: #fff;
-  border-radius: 6px;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
-}
-
-h2 {
-  margin-top: 0;
-  font-size: 1.15rem;
-}
-
-.notice {
-  padding: 0.75rem 1rem;
-  border-radius: 4px;
-}
-
-.notice.success {
-  background: #e3f4e8;
-}
-
-.notice.info {
-  background: #e7ecfb;
-}
-
-.notice.error {
-  background: #fbe4e4;
-}
-
-.hint {
-  color: #555;
-  font-size: 0.9rem;
-}
-
-.secondary {
-  color: #2f4ec4;
-  background: #fff;
-  border: 1px solid #2f4ec4;
-}
-
-.danger {
-  background: #b00020;
-}
-
+// ---- One-time secret --------------------------------------------------------
 .new-key {
-  border-left: 4px solid #c47f00;
+  border-color: var(--color-accent);
+  box-shadow: inset 3px 0 0 var(--color-accent);
 }
 
-.new-key input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 0.45rem 0.6rem;
-  font-family: ui-monospace, monospace;
+.new-key h2:focus {
+  outline: none;
 }
 
-.actions {
+.new-key h2:focus-visible {
+  outline: 2px solid var(--color-accent);
+}
+
+.secret-row,
+.create-row {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 
-.row {
+.secret-row input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.copy-status {
+  min-height: 1.25rem;
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+}
+
+.copied {
+  color: var(--color-success);
+}
+
+.acknowledge {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
 }
 
-.row label {
-  flex-basis: 100%;
-  font-weight: 600;
+.acknowledge .hint {
+  margin: 0;
 }
 
-.row input {
+// ---- Create form --------------------------------------------------------------
+.create-form .field {
+  max-width: 32rem;
+}
+
+.create-row input {
   flex: 1;
-  min-width: 12rem;
-  padding: 0.45rem 0.6rem;
-  font: inherit;
+  min-width: 0;
+}
+
+.create-row + .hint {
+  margin: 0;
+}
+
+// ---- Key list -------------------------------------------------------------------
+// A narrow window scrolls the table sideways here, not the whole page; the
+// table keeps a width where names and actions stay readable.
+.table-scroll {
+  // Positioned, so the visually hidden "Actions" header is clipped here too.
+  position: relative;
+  overflow-x: auto;
 }
 
 .keys {
-  width: 100%;
-  border-collapse: collapse;
+  min-width: 40rem;
 }
 
-.keys th,
+.keys th:first-child,
+.keys td:first-child {
+  padding-left: 0;
+}
+
+.keys th:last-child,
+.keys td:last-child {
+  padding-right: 0;
+}
+
 .keys td {
-  padding: 0.45rem 0.5rem;
-  text-align: left;
-  vertical-align: top;
-  border-bottom: 1px solid #eee;
+  vertical-align: middle;
 }
 
-.keys td button {
-  margin-left: 0.5rem;
-  padding: 0.25rem 0.6rem;
+.name {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
 }
 
-.keys tr.revoked {
-  color: #777;
+.created,
+.revoked-at {
+  white-space: nowrap;
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.by {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  white-space: normal;
+}
+
+.revoked-at {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+tr.revoked .name,
+tr.revoked .chip {
+  color: var(--color-text-muted);
+}
+
+.actions {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.revoke-confirm {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-2);
+  white-space: normal;
+}
+
+.revoke-confirm p {
+  max-width: 15rem;
+  margin: 0;
+  font-size: var(--text-sm);
+  text-align: right;
+}
+
+.revoke-buttons {
+  display: flex;
+  gap: var(--space-2);
 }

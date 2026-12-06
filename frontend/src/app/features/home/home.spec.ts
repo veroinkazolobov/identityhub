@@ -117,6 +117,171 @@ describe('Home: report a finding', () => {
     expect(input<HTMLTextAreaElement>('finding-description').maxLength).toBe(10000);
   });
 
+  describe('validation', () => {
+    const fieldErrors = () =>
+      [...el().querySelectorAll('.field-error')].map((e) => e.textContent!.trim());
+    const hint = () => el().querySelector('#submit-hint')?.textContent?.trim() ?? null;
+    const typeIn = async (id: string, value: string) => {
+      const field = input<HTMLInputElement>(id);
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+      await settle();
+    };
+    const leave = async (id: string) => {
+      input(id).dispatchEvent(new Event('blur'));
+      await settle();
+    };
+    const enterInTitle = async () => {
+      const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      input('finding-title').dispatchEvent(key);
+      await settle();
+      return key;
+    };
+
+    it('before any interaction: required marks, no errors, and the reason the button is disabled', async () => {
+      await setup();
+      expect(text()).toContain('* Required');
+      expect(input('finding-title').hasAttribute('required')).toBe(true);
+      expect(input('finding-description').hasAttribute('required')).toBe(true);
+      expect(fieldErrors()).toEqual([]);
+      expect(submitButton().disabled).toBe(true);
+      expect(hint()).toBe('Add a title and a description to create the Jira issue.');
+      expect(submitButton().getAttribute('aria-describedby')).toBe('submit-hint');
+    });
+
+    it('the hint follows what is missing, and goes once the form is complete', async () => {
+      await setup();
+      await typeIn('finding-title', 'Stale key');
+      expect(hint()).toBe('Add a description to create the Jira issue.');
+      await typeIn('finding-description', 'Unused.');
+      expect(hint()).toBeNull();
+      expect(submitButton().getAttribute('aria-describedby')).toBeNull();
+      expect(submitButton().disabled).toBe(false);
+    });
+
+    it('whitespace alone counts as empty', async () => {
+      await setup();
+      await fill('   ', '\n\t ');
+      expect(submitButton().disabled).toBe(true);
+      expect(hint()).toBe('Add a title and a description to create the Jira issue.');
+      await leave('finding-title');
+      expect(fieldErrors()).toEqual(['Enter a title.']);
+    });
+
+    it('errors appear after leaving a field, are linked to it, and clear once valid', async () => {
+      await setup();
+      await leave('finding-title');
+      await leave('finding-description');
+      expect(fieldErrors()).toEqual(['Enter a title.', 'Enter a description.']);
+      for (const id of ['finding-title', 'finding-description']) {
+        expect(input(id).getAttribute('aria-invalid')).toBe('true');
+        expect(input(id).getAttribute('aria-describedby')).toBe(`${id}-error`);
+      }
+      await typeIn('finding-title', 'Stale key');
+      expect(fieldErrors()).toEqual(['Enter a description.']);
+      expect(input('finding-title').getAttribute('aria-invalid')).toBeNull();
+      expect(input('finding-title').getAttribute('aria-describedby')).toBeNull();
+    });
+
+    it('control characters are refused as the backend would, while typing', async () => {
+      await setup();
+      await typeIn('finding-title', 'Stale\u0007key');
+      expect(fieldErrors()).toEqual([
+        'The title must be a single line without control characters.',
+      ]);
+      await typeIn('finding-description', 'line 1\nline 2\ttabbed');
+      expect(fieldErrors()).toHaveLength(1);
+      await typeIn('finding-description', 'bad\u0000');
+      expect(fieldErrors()).toEqual([
+        'The title must be a single line without control characters.',
+        'The description must not contain control characters.',
+      ]);
+      expect(hint()).toBe('Fix the highlighted field to create the Jira issue.');
+      expect(submitButton().disabled).toBe(true);
+    });
+
+    it('Enter in the empty title: shows the errors and focuses the first invalid field', async () => {
+      await setup();
+      const key = await enterInTitle();
+      expect(key.defaultPrevented).toBe(true);
+      expect(findings.create).not.toHaveBeenCalled();
+      expect(fieldErrors()).toEqual(['Enter a title.', 'Enter a description.']);
+      expect(document.activeElement).toBe(input('finding-title'));
+    });
+
+    it('Enter with only the description missing focuses the description', async () => {
+      await setup();
+      await typeIn('finding-title', 'Stale key');
+      await enterInTitle();
+      expect(fieldErrors()).toEqual(['Enter a description.']);
+      expect(document.activeElement).toBe(input('finding-description'));
+    });
+
+    it('Enter in a complete form creates the issue once', async () => {
+      await setup();
+      findings.create.mockResolvedValue(FINDING);
+      await fill('Stale key', 'Unused.');
+      await enterInTitle();
+      expect(findings.create).toHaveBeenCalledTimes(1);
+      expect(text()).toContain('Jira issue SEC-1 created');
+    });
+
+    it('Enter after an unknown outcome, unconfirmed: focuses the confirmation, sends nothing', async () => {
+      await setup();
+      findings.create.mockRejectedValue(httpError(0));
+      await fill('t', 'd');
+      await submit();
+      expect(hint()).toBe('Confirm that you checked Jira before trying again.');
+      await enterInTitle();
+      expect(findings.create).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(el().querySelector('input[type=checkbox]'));
+    });
+
+    it('not ready: the hint says why', async () => {
+      await setup({ status: 'NOT_CONNECTED' });
+      await fill('t', 'd');
+      expect(hint()).toBe('Connect Jira and choose a project first.');
+    });
+
+    it('a cleared form after success shows no errors', async () => {
+      await setup();
+      findings.create.mockResolvedValue(FINDING);
+      await fill('Stale key', 'Unused.');
+      await leave('finding-title');
+      await submit();
+      expect(values()).toEqual(['', '', '']);
+      expect(fieldErrors()).toEqual([]);
+      expect(hint()).toBe('Add a title and a description to create the Jira issue.');
+    });
+
+    it('pressing the mouse on the button keeps focus in the field', async () => {
+      await setup();
+      const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      submitButton().dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+    });
+  });
+
+  it('layout: page title, form and recent tickets side by side in one grid, outcome under the form', async () => {
+    await setup(READY, [row(1)]);
+    findings.create.mockResolvedValue(FINDING);
+    expect(el().querySelector('main.page > .page-header h1')?.textContent).toBe('Findings');
+    const panels = el().querySelectorAll('.findings-layout > section');
+    expect([...panels].map((p) => p.getAttribute('aria-labelledby'))).toEqual([
+      'new-finding-heading',
+      'recent-heading',
+    ]);
+    const scroll = el().querySelector('.recent-panel .scroll-area')!;
+    expect(scroll.getAttribute('tabindex')).toBe('0');
+    expect(scroll.getAttribute('aria-label')).toBe('Ticket list');
+    expect(scroll.querySelector('table th[scope=col]')).not.toBeNull();
+    expect(text()).toContain('Change');
+    expect(el().querySelector('.target a[href="/settings/jira"]')).not.toBeNull();
+    await fill('Stale key', 'Unused.');
+    await submit();
+    expect(el().querySelector('section.report .outcome [role=status]')).not.toBeNull();
+  });
+
   it('success: sends the input, links the issue, clears the form', async () => {
     await setup();
     findings.create.mockResolvedValue(FINDING);
@@ -315,7 +480,9 @@ describe('Home: report a finding', () => {
       expect(first.textContent).toContain('SEC-2');
       const time = first.querySelector('time')!;
       expect(time.getAttribute('datetime')).toBe('2026-12-03T12:00:00.000Z');
-      expect(time.textContent).toContain('2026');
+      // Short form in the cell, the full timestamp (with the year) as a tooltip.
+      expect(time.textContent?.trim()).not.toBe('');
+      expect(time.getAttribute('title')).toContain('2026');
     });
 
     it('a non-https link is shown as plain text', async () => {
@@ -326,7 +493,7 @@ describe('Home: report a finding', () => {
 
     it('empty with a project: points at the form', async () => {
       await setup(READY, []);
-      expect(recentText()).toContain('No tickets yet. Report a finding above');
+      expect(recentText()).toContain('No tickets yet. Report a finding to create one.');
     });
 
     it('empty without a project: links to the Jira settings', async () => {
