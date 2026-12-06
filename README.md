@@ -44,7 +44,7 @@ flowchart LR
 ## Prerequisites
 
 - **Node.js** 22.22.3+, 24.15+ or 26+ (`.nvmrc` pins 26), and npm.
-- **For Jira:** an Atlassian Cloud site with Jira, and an OAuth 2.0 (3LO) app in the Atlassian developer console (see [Connecting Jira](#connecting-jira)). The rest of the app runs without Jira.
+- **For Jira (optional):** your own Atlassian Cloud site with Jira, a project in it where you can create issues, and an OAuth 2.0 (3LO) app that you create in the Atlassian developer console (see [Connecting Jira](#connecting-jira)). A free Jira Cloud plan is sufficient. IdentityHub is not tied to any particular site: each reviewer uses their own. The rest of the app runs without Jira.
 - Port **3000** free (and **4200** for development mode).
 
 ## Quick start
@@ -55,6 +55,8 @@ npm start       # serves the API and the built UI at http://localhost:3000
 ```
 
 Open http://localhost:3000 and sign in with a [demo user](#demo-users). No `backend/.env` is needed for this: without one, the app runs on defaults and without Jira. The Jira page then reports that Jira is not configured, and the findings form explains that Jira must be connected first. To enable Jira, add the settings described in [Connecting Jira](#connecting-jira) and restart; no rebuild is needed.
+
+For a full check: sign in, connect Jira ([Connecting Jira](#connecting-jira)), report a finding, then create an API key and send one through the API ([Using the API](#using-the-api)).
 
 npm may print warnings about packages with install scripts during setup; the setup still completes. `npm start` serves the last build, so run `npm run build` after changing code.
 
@@ -134,25 +136,45 @@ Signing in as users of both organizations, for example in two browsers, shows th
 **Atlassian console steps** (from Atlassian's developer console; not verifiable from this repository):
 
 1. **Create the Atlassian OAuth app (once).** In https://developer.atlassian.com/console/myapps/, create an **OAuth 2.0 integration**.
-   - **Permissions → Jira API:** add `read:jira-work`, `write:jira-work` and `read:jira-user`.
+   - **Permissions → Jira API:** add `read:jira-work`, `write:jira-work` and `read:jira-user`. `offline_access` is not added here: IdentityHub requests it when connecting, to receive a refresh token.
    - **Authorization → OAuth 2.0 (3LO):** set the callback URL above. It must match exactly.
+   - **Credentials:** the console provides the app's **Client ID** and **Client Secret**. Copy both; they become `JIRA_CLIENT_ID` and `JIRA_CLIENT_SECRET` in the next step.
    - **Distribution:** accounts other than the app owner can authorize the app only after sharing is enabled.
-2. **Configure the backend.** Create `backend/.env` from the template if you haven't (`cp backend/.env.example backend/.env`), add the client ID, the client secret and a generated encryption key, then restart the backend:
+
+   The Client ID and Client Secret identify the IdentityHub *server* to Atlassian. They go only into `backend/.env` and are never entered in the UI. They are not IdentityHub API keys (see [Using the API](#using-the-api)).
+2. **Configure the backend.** Create `backend/.env` from the template if you haven't (`cp backend/.env.example backend/.env`), and set:
 
    ```bash
-   JIRA_CLIENT_ID=<your client id>
-   JIRA_CLIENT_SECRET=<your client secret>
+   JIRA_CLIENT_ID=<Client ID from the Atlassian console>
+   JIRA_CLIENT_SECRET=<Client Secret from the Atlassian console>
    JIRA_TOKEN_ENCRYPTION_KEY=<output of: openssl rand -base64 32>
    ```
 
-3. **Connect.** Sign in, open **Jira connection settings** (`/settings/jira`) and choose **Connect Jira**. If the Atlassian account can access several Jira sites, choose one.
+   Without `openssl`: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+
+   Restart the backend: stop `npm start` (or `npm run dev`) with Ctrl+C and start it again. No rebuild is needed. If a variable is invalid or only some of the three are set, startup stops and names the variable.
+3. **Connect.** Sign in, open **Jira** in the top navigation (`/settings/jira`) and choose **Connect Jira**. If the page still says Jira is not configured, the backend did not pick up the variables. After consenting at Atlassian you return to this page. If the account can access several Jira sites, choose one.
+
+   One Atlassian account can be connected to only one IdentityHub organization. To try both demo organizations with Jira, use a different Atlassian account for the second.
 4. **Choose the project.** Search by name or key, or type a key. The backend saves the project only if the connected account can create issues in it. Its issue type ("Task" if available) must have Summary, Description and Labels on its create screen. That is checked before each issue is created, and missing fields are named in the error.
 
 Any user of the organization can connect, choose the site and project, or disconnect. Disconnecting deletes the stored tokens. To revoke access at Atlassian too, remove the app under the account's "Connected apps".
 
 ## Using the API
 
-Create a key under **API keys** (`/settings/api-keys`) and copy it when it is shown: it is never shown again.
+An IdentityHub API key lets a scanner or pipeline call IdentityHub. It is created in IdentityHub and is unrelated to the Jira Client ID and Client Secret. The key acts as the user who created it, in that user's organization, so that organization must have Jira connected and a project chosen:
+
+- If Jira is not configured on the server, the request returns 503 (`jira_not_configured`).
+- If Jira is configured but the key's organization has not connected Jira or selected a project, it returns 409 (`jira_not_connected` or `jira_project_required`).
+
+1. Sign in, open **API keys** (`/settings/api-keys`), create a key and copy it when it is shown: it is never shown again. It starts with `ihub_`.
+2. Make it available to the example below:
+
+   ```bash
+   export IDENTITYHUB_API_KEY='<the key you copied>'
+   ```
+
+3. Send a finding using the `curl` example below. On success (201), the issue is created in the organization's Jira project and appears under **Recent tickets** for every user of that organization.
 
 ```bash
 curl -i -X POST http://localhost:3000/api/v1/findings \
@@ -237,4 +259,4 @@ docs/       IDENTITYHUB_TECHNICAL_GUIDE.md
 
 ## Further reading
 
-[`docs/IDENTITYHUB_TECHNICAL_GUIDE.md`](docs/IDENTITYHUB_TECHNICAL_GUIDE.md) is the detailed technical guide, written in Hebrew with English identifiers. It covers the authentication and session lifecycle, tenant isolation mechanisms, the OAuth and token-refresh design, the database schema and its constraints, the transaction and partial-failure analysis, security per mechanism, the testing strategy and recommended improvements.
+[`docs/IDENTITYHUB_TECHNICAL_GUIDE.md`](docs/IDENTITYHUB_TECHNICAL_GUIDE.md) is the detailed technical guide (in English). It covers the architecture, the implementation of each feature, security per mechanism, the main data flows, the design decisions and their trade-offs, and the known limitations with recommended improvements.
